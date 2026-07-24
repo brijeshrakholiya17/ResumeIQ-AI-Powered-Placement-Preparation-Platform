@@ -321,7 +321,7 @@ export function ResumeDocument({ user, version, title }) {
   const p = version?.parsedSections || {};
   const basics = p.basics || {};
 
-  const displayName = basics.name?.trim() || user?.name || "Your Name";
+  const displayName = basics.name?.trim() || user?.fullName || user?.name || "Your Name";
   const displayEmail = basics.email?.trim() || user?.email || "";
 
   return (
@@ -378,7 +378,7 @@ export function ResumeDocument({ user, version, title }) {
                   <Text style={styles.expCompanyLine}>
                     {exp.company ? (
                       <Text style={styles.expCompany}>{exp.company}</Text>
-                    ) : null}
+                    ) : ""}
                     {exp.company && exp.location ? "  ·  " : ""}
                     {exp.location || ""}
                   </Text>
@@ -470,7 +470,7 @@ export function ResumeDocument({ user, version, title }) {
                   <Text style={styles.certName}>{c.name}</Text>
                   {c.issuer ? (
                     <Text style={styles.certMeta}> · {c.issuer}</Text>
-                  ) : null}
+                  ) : ""}
                 </Text>
                 {c.year ? <Text style={styles.certMeta}>{c.year}</Text> : null}
               </View>

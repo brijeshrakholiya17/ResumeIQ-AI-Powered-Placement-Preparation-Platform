@@ -25,7 +25,7 @@ export default function Export() {
   const [activeVersionId, setActiveVersionId] = useState(null);
   useEffect(() => {
     if (!activeVersionId && versions.length) {
-      setActiveVersionId(resume?.currentVersionId || versions[versions.length - 1]._id);
+      setActiveVersionId(resume?.currentVersionId?._id || resume?.currentVersionId || versions[versions.length - 1]._id);
     }
   }, [versions, resume, activeVersionId]);
 

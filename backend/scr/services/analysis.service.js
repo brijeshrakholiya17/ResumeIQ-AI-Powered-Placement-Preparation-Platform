@@ -13,7 +13,7 @@ import {
  * Analyze a resume version using Gemini.
  * Saves the Analysis doc and links it to the ResumeVersion.
  */
-async function analyzeResume(versionId, userId) {
+async function analyzeResume(versionId, userId, targetRole) {
     // Load the resume version
     const version = await ResumeVersion.findById(versionId).lean()
     if (!version) {
@@ -29,7 +29,7 @@ async function analyzeResume(versionId, userId) {
     try {
         const response = await ai.models.generateContent({
             model: env.geminiModel,
-            contents: getAnalysisPrompt(version.rawText),
+            contents: getAnalysisPrompt(version.rawText, targetRole),
             config: {
                 responseMimeType: "application/json",
                 responseSchema: z.toJSONSchema(analysisSchema)
@@ -52,6 +52,7 @@ async function analyzeResume(versionId, userId) {
         userId,
         resumeId: version.resumeId,
         versionId,
+        targetRole,
         atsScore: result.data.atsScore,
         scoreBreakdown: result.data.scoreBreakdown,
         issues: result.data.issues,

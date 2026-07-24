@@ -8,7 +8,8 @@ import analysisService from "../services/analysis.service.js"
 export const analyze = asyncHandler(async (req, res) => {
     const analysis = await analysisService.analyzeResume(
         req.params.versionId,
-        req.user._id
+        req.user._id,
+        req.body.targetRole
     )
 
     res.status(201).json({

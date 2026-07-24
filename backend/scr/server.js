@@ -11,6 +11,7 @@ import healthRouter from "./routes/health.js"
 import authRouter from "./routes/auth.js"
 import resumeRouter from "./routes/resume.js"
 import analysisRouter from "./routes/analysis.js"
+import dashboardRouter from "./routes/dashboard.js"
 
 const app = express();
 
@@ -28,6 +29,7 @@ app.use("/api/health", healthRouter)
 app.use("/api/auth", authRouter)
 app.use("/api/resumes", resumeRouter)
 app.use("/api/analysis", analysisRouter)
+app.use("/api", dashboardRouter)
 
 app.use(notFound);
 app.use(errorandler)

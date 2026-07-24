@@ -43,8 +43,12 @@ export const analysisSchema = z.object({
  * Build the prompt for Gemini to analyze a resume.
  * Acts as a senior recruiter + ATS system.
  */
-export function getAnalysisPrompt(rawText) {
-    return `You are an expert resume reviewer, senior technical recruiter, and ATS (Applicant Tracking System) specialist. Analyze the following resume and provide a comprehensive evaluation.
+export function getAnalysisPrompt(rawText, targetRole) {
+    const targetRoleText = targetRole 
+        ? `\nThe candidate is specifically targeting the role of: "${targetRole}". Focus your ATS evaluation, keyword missing/present analysis, and resume scoring based on this specific role.` 
+        : `\nEvaluate this resume as a general Applicant Tracking System and recruiter would for the candidate's inferred field.`;
+
+    return `You are an expert resume reviewer, senior technical recruiter, and ATS (Applicant Tracking System) specialist. Analyze the following resume and provide a comprehensive evaluation.${targetRoleText}
 
 ## Scoring Rules
 - atsScore: Overall score from 0 to 100.

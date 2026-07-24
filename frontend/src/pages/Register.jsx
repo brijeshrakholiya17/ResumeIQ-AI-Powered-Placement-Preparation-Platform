@@ -14,7 +14,7 @@ import { useAuth } from "@/context/AuthContext";
 export default function Register() {
   const { register } = useAuth();
   const nav = useNavigate();
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ fullName: "", email: "", password: "" });
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -63,8 +63,8 @@ export default function Register() {
           <AuthField
             label="Full name"
             autoComplete="name"
-            value={form.name}
-            onChange={(v) => setForm({ ...form, name: v })}
+            value={form.fullName}
+            onChange={(v) => setForm({ ...form, fullName: v })}
             placeholder="Ada Lovelace"
             icon={User}
           />

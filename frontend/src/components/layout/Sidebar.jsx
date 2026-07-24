@@ -87,7 +87,7 @@ function ActionRow({ icon: Icon, label, onClick, to }) {
 
 export function Sidebar() {
   const { user, logout } = useAuth();
-  const displayName = user?.name || "Account";
+  const displayName = user?.fullName || user?.name || "Account";
   const displayEmail = user?.email || "";
 
   return (
@@ -140,7 +140,7 @@ export function Sidebar() {
           )}
         >
           <div className="h-10 w-10 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold flex items-center justify-center text-sm ring-2 ring-[var(--surface)] shrink-0">
-            {user?.name?.[0]?.toUpperCase() || "R"}
+            {(user?.fullName || user?.name)?.[0]?.toUpperCase() || "R"}
           </div>
           <div
             className={cn(
