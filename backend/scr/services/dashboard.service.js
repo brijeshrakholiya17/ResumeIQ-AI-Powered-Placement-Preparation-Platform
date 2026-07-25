@@ -1,6 +1,7 @@
 import Resume from "../models/Resume.js"
 import ResumeVersion from "../models/ResumeVersion.js"
 import Analysis from "../models/Analysis.js"
+import Tailoring from "../models/Tailoring.js"
 
 /**
  * Get aggregated dashboard statistics, trends, and recent items for a user.
@@ -247,6 +248,7 @@ async function getActivityHistory(userId) {
 
     const versions = await ResumeVersion.find({ resumeId: { $in: resumeIds } }).lean()
     const analyses = await Analysis.find({ userId }).lean()
+    const tailorings = await Tailoring.find({ resumeId: { $in: resumeIds } }).lean()
 
     const events = []
 
@@ -288,13 +290,26 @@ async function getActivityHistory(userId) {
         }
     }
 
+    for (const t of tailorings) {
+        events.push({
+            id: `tailor_${t._id}`,
+            resumeId: t.resumeId,
+            type: "tailor",
+            title: `Tailored Resume`,
+            subtitle: `For: ${t.jobTitle || "Job"}${t.companyName ? ` at ${t.companyName}` : ""}`,
+            label: "Tailor",
+            at: t.createdAt
+        })
+    }
+
     events.sort((a, b) => new Date(b.at) - new Date(a.at))
 
     const totals = {
         all: events.length,
         upload: events.filter(e => e.type === "upload").length,
         analyze: events.filter(e => e.type === "analyze").length,
-        rewrite: events.filter(e => e.type === "rewrite").length
+        rewrite: events.filter(e => e.type === "rewrite").length,
+        tailor: events.filter(e => e.type === "tailor").length
     }
 
     return { events, totals }

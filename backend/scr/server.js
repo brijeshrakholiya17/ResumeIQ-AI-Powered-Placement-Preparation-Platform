@@ -12,6 +12,7 @@ import authRouter from "./routes/auth.js"
 import resumeRouter from "./routes/resume.js"
 import analysisRouter from "./routes/analysis.js"
 import dashboardRouter from "./routes/dashboard.js"
+import tailoringRouter from "./routes/tailoring.js"
 
 const app = express();
 
@@ -30,6 +31,7 @@ app.use("/api/auth", authRouter)
 app.use("/api/resumes", resumeRouter)
 app.use("/api/analysis", analysisRouter)
 app.use("/api", dashboardRouter)
+app.use("/api/tailoring", tailoringRouter)
 
 app.use(notFound);
 app.use(errorandler)

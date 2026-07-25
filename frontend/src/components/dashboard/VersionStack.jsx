@@ -46,16 +46,16 @@ function VersionPill({ version, delta, isLatest }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
       className={cn(
-        "flex-1 min-w-[120px] rounded-2xl p-4 border transition-shadow",
+        "flex-1 min-w-[100px] rounded-2xl p-4 border transition-shadow",
         isLatest
           ? "bg-[var(--accent-soft)] border-[var(--accent)]/30 shadow-card"
           : "bg-[var(--surface-2)] border-[var(--border)]"
       )}
     >
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between gap-2 mb-3">
         <div
           className={cn(
-            "h-7 w-7 rounded-xl flex items-center justify-center",
+            "h-7 w-7 shrink-0 rounded-xl flex items-center justify-center",
             isUpload
               ? "bg-[var(--surface)] text-[var(--ink-muted)]"
               : "bg-[var(--accent)] text-white"
@@ -63,12 +63,14 @@ function VersionPill({ version, delta, isLatest }) {
         >
           <Icon size={13} />
         </div>
-        <Badge tone={isLatest ? "ink" : "neutral"}>{version.label}</Badge>
+        <Badge tone={isLatest ? "ink" : "neutral"} className="truncate max-w-[85px] block">
+          {version.label}
+        </Badge>
       </div>
 
       <div className="flex items-baseline gap-1">
         <span className="font-display tabular text-[34px] font-semibold leading-none tracking-tight">
-          {version.score}
+          {version.score ?? "—"}
         </span>
         <span className="text-[11px] text-[var(--ink-muted)]">/100</span>
       </div>
@@ -220,9 +222,9 @@ export function VersionStack({ versions, resumeId, resumeTitle }) {
         </Button>
       </CardHeader>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_220px] gap-5 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_220px] gap-5 items-stretch">
         {/* Version progression */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 overflow-x-auto pb-2 sm:pb-0">
           {visible.map((v, i) => {
             const prev = visible[i - 1];
             const delta = prev ? v.score - prev.score : null;
