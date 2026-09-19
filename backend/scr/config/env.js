@@ -22,6 +22,7 @@ const env = {
     llmApiKey: process.env.LLM_API_KEY || "",
     llmBaseUrl: process.env.LLM_BASE_URL || "https://integrate.api.nvidia.com/v1",
     llmModel: process.env.LLM_MODEL || "nvidia/nemotron-3-super-120b-a12b",
+    jSearchApiKey: process.env.JSEARCH_API_KEY || "",
     isProd: process.env.NODE_ENV === "production"
 }
 

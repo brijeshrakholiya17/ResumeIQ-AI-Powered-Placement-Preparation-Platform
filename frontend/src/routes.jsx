@@ -13,6 +13,7 @@ import Versions from "@/pages/Versions";
 import History from "@/pages/History";
 import Settings from "@/pages/Settings";
 import Tailoring from "@/pages/Tailoring";
+import Jobs from "@/pages/Jobs";
 import { useAuth } from "@/context/AuthContext";
 
 function ProtectedShell() {
@@ -58,6 +59,7 @@ export const router = createBrowserRouter([
             { path: "history", element: <History /> },
             { path: "settings", element: <Settings /> },
             { path: "tailoring", element: <Tailoring /> },
+            { path: "jobs", element: <Jobs /> },
         ],
     },
     { path: "*", element: <Navigate to="/" replace /> },

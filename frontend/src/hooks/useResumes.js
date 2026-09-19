@@ -127,6 +127,7 @@ export function useDeleteResume() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: resumeKeys.list() });
       qc.invalidateQueries({ queryKey: dashboardKey });
+      qc.invalidateQueries({ queryKey: ["analytics", "versions"] });
       toast.info("Resume deleted");
     },
     onError: (e) => toast.error("Couldn't delete resume", e?.message),
