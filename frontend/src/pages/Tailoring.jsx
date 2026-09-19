@@ -24,6 +24,7 @@ import { MatchGauge } from "@/components/tailoring/MatchGauge";
 import { TailoredBullets } from "@/components/tailoring/TailoredBullets";
 import { TailoredSkills } from "@/components/tailoring/TailoredSkills";
 import { TailoringHistoryList } from "@/components/tailoring/TailoringHistoryList";
+import { TailoredResumePreview } from "@/components/tailoring/TailoredResumePreview";
 import { UploadDropzone } from "@/components/resume/UploadDropzone";
 import { TailoredResumeDocument } from "@/components/export/TailoredResumeDocument";
 import { useResumesList, useResume, useFullVersion } from "@/hooks/useResumes";
@@ -309,6 +310,7 @@ export default function Tailoring() {
                   <TabsTrigger value="skills">Skills</TabsTrigger>
                   <TabsTrigger value="experience">Experience</TabsTrigger>
                   <TabsTrigger value="projects">Projects</TabsTrigger>
+                  <TabsTrigger value="resume">Tailored Resume</TabsTrigger>
                 </TabsList>
 
                 <div className="mt-5">
@@ -349,6 +351,24 @@ export default function Tailoring() {
                         icon={Sparkles}
                         title="No project rewrites"
                         description="The AI found all project descriptions already well-aligned with this JD."
+                      />
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="resume">
+                    {version ? (
+                      <TailoredResumePreview
+                        user={user}
+                        version={version}
+                        tailoring={tailoring}
+                        pdfDocProps={pdfDocProps}
+                        pdfFileName={pdfFileName}
+                      />
+                    ) : (
+                      <EmptyState
+                        icon={FileText}
+                        title="Loading resume data…"
+                        description="Fetching resume sections for preview."
                       />
                     )}
                   </TabsContent>

@@ -5,38 +5,38 @@ import { z } from "zod"
  * Matches the Analysis model fields that Gemini needs to produce.
  */
 export const analysisSchema = z.object({
-    atsScore: z.number().min(0).max(100),
+    atsScore: z.number().min(0).max(100).optional().default(0),
     scoreBreakdown: z.object({
-        keywords: z.number().min(0).max(25),
-        formatting: z.number().min(0).max(25),
-        impact: z.number().min(0).max(25),
-        clarity: z.number().min(0).max(25)
-    }),
+        keywords: z.number().min(0).max(25).optional().default(0),
+        formatting: z.number().min(0).max(25).optional().default(0),
+        impact: z.number().min(0).max(25).optional().default(0),
+        clarity: z.number().min(0).max(25).optional().default(0)
+    }).optional().default({ keywords: 0, formatting: 0, impact: 0, clarity: 0 }),
     issues: z.array(
         z.object({
-            title: z.string(),
-            severity: z.enum(["low", "medium", "high"]),
-            explanation: z.string(),
-            fix: z.string()
+            title: z.string().optional().default(""),
+            severity: z.enum(["low", "medium", "high"]).optional().default("low"),
+            explanation: z.string().optional().default(""),
+            fix: z.string().optional().default("")
         })
-    ),
+    ).optional().default([]),
     strengths: z.array(
         z.object({
-            title: z.string(),
-            evidence: z.string()
+            title: z.string().optional().default(""),
+            evidence: z.string().optional().default("")
         })
-    ),
+    ).optional().default([]),
     bulletRewrites: z.array(
         z.object({
-            section: z.string(),
-            original: z.string(),
-            rewritten: z.string(),
-            rationale: z.string()
+            section: z.string().optional().default(""),
+            original: z.string().optional().default(""),
+            rewritten: z.string().optional().default(""),
+            rationale: z.string().optional().default("")
         })
-    ),
-    keywordsPresent: z.array(z.string()),
-    keywordsMissing: z.array(z.string()),
-    summary: z.string()
+    ).optional().default([]),
+    keywordsPresent: z.array(z.string()).optional().default([]),
+    keywordsMissing: z.array(z.string()).optional().default([]),
+    summary: z.string().optional().default("")
 })
 
 /**
@@ -50,6 +50,20 @@ export function getAnalysisPrompt(rawText, targetRole) {
 
     return `You are an expert resume reviewer, senior technical recruiter, and ATS (Applicant Tracking System) specialist. Analyze the following resume and provide a comprehensive evaluation.${targetRoleText}
 
+IMPORTANT: Return a single flat JSON object using EXACTLY the field names below. Do NOT wrap the response in a nested key like "analysis" or "result".
+
+Required JSON structure:
+{
+  "atsScore": <number 0-100>,
+  "scoreBreakdown": { "keywords": <0-25>, "formatting": <0-25>, "impact": <0-25>, "clarity": <0-25> },
+  "issues": [{ "title": "", "severity": "low|medium|high", "explanation": "", "fix": "" }],
+  "strengths": [{ "title": "", "evidence": "" }],
+  "bulletRewrites": [{ "section": "", "original": "", "rewritten": "", "rationale": "" }],
+  "keywordsPresent": [],
+  "keywordsMissing": [],
+  "summary": ""
+}
+
 ## Scoring Rules
 - atsScore: Overall score from 0 to 100.
 - scoreBreakdown: Four categories, each scored 0-25. The sum of all four MUST equal atsScore.
@@ -59,31 +73,19 @@ export function getAnalysisPrompt(rawText, targetRole) {
   - clarity: How clearly and concisely information is presented.
 
 ## Issues
-Identify problems with the resume. Each issue must have:
-- title: A short label for the issue.
-- severity: "low", "medium", or "high".
-- explanation: Why this is a problem.
-- fix: A specific, actionable suggestion to fix it.
-
+Identify problems with the resume. Use field names: "title", "severity" (must be "low", "medium", or "high"), "explanation", "fix".
 Focus on: missing quantified metrics, weak action verbs, vague descriptions, formatting inconsistencies, missing sections, ATS compatibility issues.
 
 ## Strengths
-Identify what the resume does well. Each strength must have:
-- title: A short label.
-- evidence: A specific example or quote from the resume that demonstrates this strength.
+Identify what the resume does well. Use field names: "title", "evidence" (a specific example or quote from the resume).
 
 ## Bullet Rewrites
-For weak or vague bullet points, provide improved versions:
-- section: Which section the bullet is from (e.g., "experience", "projects").
-- original: The exact original bullet text.
-- rewritten: An improved version using strong action verbs, quantified metrics where possible, and the XYZ formula (Accomplished X, by doing Y, resulting in Z).
-- rationale: Why the rewrite is better.
-
+For weak or vague bullet points, provide improved versions. Use field names: "section" (e.g. "experience"), "original" (exact original text), "rewritten" (improved version using XYZ formula), "rationale".
 Rewrite at least 3-5 bullets. Focus on the weakest ones first.
 
 ## Keywords
-- keywordsPresent: Technical and industry keywords found in the resume.
-- keywordsMissing: Important keywords that are missing and should be added for the candidate's field.
+- keywordsPresent: flat array of keyword strings found in the resume.
+- keywordsMissing: flat array of keyword strings that should be added.
 
 ## Summary
 Write a 2-3 sentence overall assessment of the resume quality and top recommendations.

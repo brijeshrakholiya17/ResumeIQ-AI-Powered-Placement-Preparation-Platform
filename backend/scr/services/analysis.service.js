@@ -1,9 +1,11 @@
 import { z } from "zod"
-import ai from "../lib/gemini.js"
+import llm from "../lib/llm.js"
+import { zodToJsonSchema } from "zod-to-json-schema"
 import env from "../config/env.js"
 import Analysis from "../models/Analysis.js"
 import ResumeVersion from "../models/ResumeVersion.js"
 import ApiError from "../utils/ApiError.js"
+import { retryLlm } from "../utils/retryLlm.js"
 import {
     analysisSchema,
     getAnalysisPrompt
@@ -24,26 +26,35 @@ async function analyzeResume(versionId, userId, targetRole) {
         throw ApiError.badRequest("Resume version has no text to analyze")
     }
 
-    // Call Gemini with structured output
+    // Call LLM with structured output
     let result
     try {
-        const response = await ai.models.generateContent({
-            model: env.geminiModel,
-            contents: getAnalysisPrompt(version.rawText, targetRole),
-            config: {
-                responseMimeType: "application/json",
-                responseSchema: z.toJSONSchema(analysisSchema)
-            }
-        })
+        const schema = zodToJsonSchema(analysisSchema, { name: "ResumeAnalysis" })
+        const prompt = getAnalysisPrompt(version.rawText, targetRole)
 
-        const parsed = JSON.parse(response.text)
+        const response = await retryLlm(() => llm.chat.completions.create({
+            model: env.llmModel,
+            messages: [
+                {
+                    role: "system",
+                    content: `You are a professional resume analyst. Return ONLY valid JSON matching this schema:\n${JSON.stringify(schema, null, 2)}`
+                },
+                {
+                    role: "user",
+                    content: typeof prompt === "string" ? prompt : JSON.stringify(prompt)
+                }
+            ],
+            response_format: { type: "json_object" }
+        }))
+
+        const parsed = JSON.parse(response.choices[0].message.content)
         result = {
             data: analysisSchema.parse(parsed),
-            promptTokens: response.usageMetadata?.promptTokenCount || 0,
-            responseTokens: response.usageMetadata?.candidatesTokenCount || 0
+            promptTokens: response.usage?.prompt_tokens || 0,
+            responseTokens: response.usage?.completion_tokens || 0
         }
     } catch (error) {
-        console.error("Gemini analysis error:", error)
+        console.error("LLM analysis error:", error)
         throw ApiError.internal("AI failed to analyze the resume. Please try again.")
     }
 
@@ -61,7 +72,7 @@ async function analyzeResume(versionId, userId, targetRole) {
         keywordsPresent: result.data.keywordsPresent,
         keywordsMissing: result.data.keywordsMissing,
         summary: result.data.summary,
-        model: env.geminiModel,
+        model: env.llmModel,
         promptTokens: result.promptTokens,
         responseTokens: result.responseTokens
     })

@@ -1,10 +1,12 @@
 import { PDFParse } from "pdf-parse"
 import { z } from "zod"
-import ai from "../lib/gemini.js"
+import llm from "../lib/llm.js"
+import { zodToJsonSchema } from "zod-to-json-schema"
 import env from "../config/env.js"
 import Resume from "../models/Resume.js"
 import ResumeVersion from "../models/ResumeVersion.js"
 import ApiError from "../utils/ApiError.js"
+import { retryLlm } from "../utils/retryLlm.js"
 import {
     resumeParserSchema,
     getResumeParserPrompt
@@ -35,24 +37,33 @@ async function extractText(pdfBuffer) {
 }
 
 /**
- * Send raw resume text to Gemini and get structured parsed data.
- * Uses Gemini structured output with Zod-derived JSON schema.
+ * Send raw resume text to the LLM and get structured parsed data.
+ * Uses OpenAI-compatible chat completions with JSON response format.
  */
 async function parseWithGemini(rawText) {
     try {
-        const response = await ai.models.generateContent({
-            model: env.geminiModel,
-            contents: getResumeParserPrompt(rawText),
-            config: {
-                responseMimeType: "application/json",
-                responseSchema: z.toJSONSchema(resumeParserSchema)
-            }
-        })
+        const schema = zodToJsonSchema(resumeParserSchema, { name: "ResumeParser" })
+        const prompt = getResumeParserPrompt(rawText)
 
-        const parsed = JSON.parse(response.text)
+        const response = await retryLlm(() => llm.chat.completions.create({
+            model: env.llmModel,
+            messages: [
+                {
+                    role: "system",
+                    content: `You are a resume parser. Return ONLY valid JSON matching this schema:\n${JSON.stringify(schema, null, 2)}`
+                },
+                {
+                    role: "user",
+                    content: typeof prompt === "string" ? prompt : JSON.stringify(prompt)
+                }
+            ],
+            response_format: { type: "json_object" }
+        }))
+
+        const parsed = JSON.parse(response.choices[0].message.content)
         return resumeParserSchema.parse(parsed)
     } catch (error) {
-        console.error("Gemini parsing error:", error)
+        console.error("LLM parsing error:", error)
         throw ApiError.internal("AI failed to parse the resume. Please try again.")
     }
 }

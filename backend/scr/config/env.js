@@ -19,8 +19,9 @@ const env = {
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
     cookieName: process.env.COOKIE_NAME || "arr_token",
     clientOrigin: (process.env.CLIENT_ORIGIN || "http://localhost:5173,http://localhost:5174").split(",").map((origin) => origin.trim()),
-    geminiApiKey: process.env.GEMINI_API_KEY || "",
-    geminiModel: process.env.GEMINI_MODEL,
+    llmApiKey: process.env.LLM_API_KEY || "",
+    llmBaseUrl: process.env.LLM_BASE_URL || "https://integrate.api.nvidia.com/v1",
+    llmModel: process.env.LLM_MODEL || "nvidia/nemotron-3-super-120b-a12b",
     isProd: process.env.NODE_ENV === "production"
 }
 

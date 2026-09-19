@@ -1,9 +1,11 @@
 import { z } from "zod"
-import ai from "../lib/gemini.js"
+import llm from "../lib/llm.js"
+import { zodToJsonSchema } from "zod-to-json-schema"
 import env from "../config/env.js"
 import Tailoring from "../models/Tailoring.js"
 import ResumeVersion from "../models/ResumeVersion.js"
 import ApiError from "../utils/ApiError.js"
+import { retryLlm } from "../utils/retryLlm.js"
 import {
     tailoringSchema,
     getTailoringPrompt
@@ -24,26 +26,35 @@ async function tailorResume(versionId, userId, { jobDescription, jobTitle, compa
         throw ApiError.badRequest("Resume version has no text to tailor")
     }
 
-    // Call Gemini with structured output
+    // Call LLM with structured output
     let result
     try {
-        const response = await ai.models.generateContent({
-            model: env.geminiModel,
-            contents: getTailoringPrompt(version.rawText, jobDescription),
-            config: {
-                responseMimeType: "application/json",
-                responseSchema: z.toJSONSchema(tailoringSchema)
-            }
-        })
+        const schema = zodToJsonSchema(tailoringSchema, { name: "ResumeTailoring" })
+        const prompt = getTailoringPrompt(version.rawText, jobDescription)
 
-        const parsed = JSON.parse(response.text)
+        const response = await retryLlm(() => llm.chat.completions.create({
+            model: env.llmModel,
+            messages: [
+                {
+                    role: "system",
+                    content: `You are a professional resume tailoring assistant. Return ONLY valid JSON matching this schema:\n${JSON.stringify(schema, null, 2)}`
+                },
+                {
+                    role: "user",
+                    content: typeof prompt === "string" ? prompt : JSON.stringify(prompt)
+                }
+            ],
+            response_format: { type: "json_object" }
+        }))
+
+        const parsed = JSON.parse(response.choices[0].message.content)
         result = {
             data: tailoringSchema.parse(parsed),
-            promptTokens: response.usageMetadata?.promptTokenCount || 0,
-            responseTokens: response.usageMetadata?.candidatesTokenCount || 0
+            promptTokens: response.usage?.prompt_tokens || 0,
+            responseTokens: response.usage?.completion_tokens || 0
         }
     } catch (error) {
-        console.error("Gemini tailoring error:", error)
+        console.error("LLM tailoring error:", error)
         throw ApiError.internal("AI failed to tailor the resume. Please try again.")
     }
 
@@ -63,7 +74,7 @@ async function tailorResume(versionId, userId, { jobDescription, jobTitle, compa
         tailoredExperience: result.data.tailoredExperience,
         tailoredProjects: result.data.tailoredProjects,
         recommendation: result.data.recommendation,
-        model: env.geminiModel,
+        model: env.llmModel,
         promptTokens: result.promptTokens,
         responseTokens: result.responseTokens
     })
