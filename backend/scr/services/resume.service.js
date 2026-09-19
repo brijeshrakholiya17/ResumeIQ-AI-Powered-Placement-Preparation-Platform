@@ -104,6 +104,10 @@ async function createResume({ userId, fileName, rawText, parsedSections }) {
  */
 async function getUserResumes(userId) {
     return Resume.find({ userId })
+        .populate({
+            path: "currentVersionId",
+            select: "parsedSections.basics parsedSections.skills parsedSections.experience.role versionNumber"
+        })
         .sort({ updatedAt: -1 })
         .lean()
 }
