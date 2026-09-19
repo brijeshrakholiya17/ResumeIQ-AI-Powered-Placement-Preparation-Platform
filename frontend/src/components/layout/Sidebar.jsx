@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, Link } from "react-router-dom";
 import {
   LayoutGrid,
   FileText,
@@ -7,6 +7,7 @@ import {
   History,
   Settings,
   LogOut,
+  Target,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -15,6 +16,7 @@ import AILogo from "./AILogo";
 const NAV = [
   { to: "/dashboard", icon: LayoutGrid, label: "Dashboard" },
   { to: "/resumes", icon: FileText, label: "Resumes" },
+  { to: "/tailoring", icon: Target, label: "Tailoring" },
   { to: "/insights", icon: BarChart3, label: "Insights" },
   { to: "/versions", icon: Layers, label: "Versions" },
   { to: "/history", icon: History, label: "History" },
@@ -87,7 +89,7 @@ function ActionRow({ icon: Icon, label, onClick, to }) {
 
 export function Sidebar() {
   const { user, logout } = useAuth();
-  const displayName = user?.name || "Account";
+  const displayName = user?.fullName || user?.name || "Account";
   const displayEmail = user?.email || "";
 
   return (
@@ -101,7 +103,8 @@ export function Sidebar() {
       )}
     >
       <div className="flex flex-col items-center gap-6 w-full">
-        <div
+        <Link
+          to="/"
           className={cn(
             "flex items-center h-14 w-14 group-hover/sidebar:w-[200px]",
             "transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
@@ -118,9 +121,9 @@ export function Sidebar() {
               "group-hover/sidebar:opacity-100 group-hover/sidebar:translate-x-0 group-hover/sidebar:delay-100",
             )}
           >
-            Roaster
+            ResumeIQ
           </span>
-        </div>
+        </Link>
 
         <nav className="flex flex-col items-center gap-1.5">
           {NAV.map((item) => (
@@ -140,7 +143,7 @@ export function Sidebar() {
           )}
         >
           <div className="h-10 w-10 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold flex items-center justify-center text-sm ring-2 ring-[var(--surface)] shrink-0">
-            {user?.name?.[0]?.toUpperCase() || "R"}
+            {(user?.fullName || user?.name)?.[0]?.toUpperCase() || "R"}
           </div>
           <div
             className={cn(

@@ -47,13 +47,15 @@ export function AtsGauge({ score = 0, delta = 0 }) {
   return (
     <Card className="h-full flex flex-col">
       <CardHeader>
-        <div>
-          <CardTitle className="text-base">ATS Readiness</CardTitle>
-          <CardDescription className="mt-1">
+        <div className="min-w-0 pr-2">
+          <CardTitle className="text-base truncate">ATS Readiness</CardTitle>
+          <CardDescription className="mt-1 truncate">
             How well your resume parses for ATS
           </CardDescription>
         </div>
-        <Badge tone={status.tone}>{status.label}</Badge>
+        <Badge tone={status.tone} className="shrink-0 whitespace-nowrap">
+          {status.label}
+        </Badge>
       </CardHeader>
 
       <div className="flex-1 flex flex-col items-center justify-center gap-4 py-2">
@@ -91,20 +93,17 @@ export function AtsGauge({ score = 0, delta = 0 }) {
               animate={{ strokeDashoffset: ARC_LENGTH - dashLength }}
               transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1] }}
             />
-          </svg>
-
-          {/* Score sitting inside the bowl */}
-          <div className="absolute inset-x-0 top-[46%] flex flex-col items-center pointer-events-none">
-            <div className="text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)] font-semibold">
+            {/* Score Text inside SVG so it scales perfectly */}
+            <text x="150" y="75" textAnchor="middle" fill="var(--ink-muted)" className="uppercase font-semibold tracking-[0.16em]" style={{ fontSize: '11px' }}>
               ATS Score
-            </div>
-            <div className="font-display tabular text-[60px] font-semibold tracking-tight text-[var(--ink)] leading-none mt-1.5">
+            </text>
+            <text x="150" y="140" textAnchor="middle" fill="var(--ink)" className="font-display font-semibold tracking-tight tabular-nums" style={{ fontSize: '72px' }}>
               {animated}
-            </div>
-            <div className="text-[11px] text-[var(--ink-muted)] mt-1">
+            </text>
+            <text x="150" y="162" textAnchor="middle" fill="var(--ink-muted)" style={{ fontSize: '13px' }}>
               out of 100
-            </div>
-          </div>
+            </text>
+          </svg>
         </div>
 
         {/* Delta pill — below the gauge */}

@@ -5,6 +5,7 @@ import {
   Upload,
   Sparkles,
   PenLine,
+  Target,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
@@ -19,18 +20,21 @@ const FILTERS = [
   { key: "upload", label: "Uploads", icon: Upload },
   { key: "analyze", label: "Analyses", icon: Sparkles },
   { key: "rewrite", label: "Rewrites", icon: PenLine },
+  { key: "tailor", label: "Tailored", icon: Target },
 ];
 
 const ICONS = {
   upload: Upload,
   analyze: Sparkles,
   rewrite: PenLine,
+  tailor: Target,
 };
 
 const TONES = {
   upload: "neutral",
   analyze: "accent",
   rewrite: "warning",
+  tailor: "success",
 };
 
 function dayKey(date) {

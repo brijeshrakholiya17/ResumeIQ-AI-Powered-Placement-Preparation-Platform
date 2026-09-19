@@ -12,6 +12,7 @@ import Insights from "@/pages/Insights";
 import Versions from "@/pages/Versions";
 import History from "@/pages/History";
 import Settings from "@/pages/Settings";
+import Tailoring from "@/pages/Tailoring";
 import { useAuth } from "@/context/AuthContext";
 
 function ProtectedShell() {
@@ -27,10 +28,23 @@ function ProtectedShell() {
     return <AppShell />;
 }
 
+function PublicRoute({ children }) {
+    const { user, loading } = useAuth();
+    if (loading) {
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--ink-muted)] text-sm">
+                Loading...
+            </div>
+        );
+    }
+    if (user) return <Navigate to="/dashboard" replace />;
+    return children;
+}
+
 export const router = createBrowserRouter([
     { path: "/", element: <Landing /> },
-    { path: "/login", element: <Login /> },
-    { path: "/register", element: <Register /> },
+    { path: "/login", element: <PublicRoute><Login /></PublicRoute> },
+    { path: "/register", element: <PublicRoute><Register /></PublicRoute> },
     {
         path: "/",
         element: <ProtectedShell />,
@@ -43,6 +57,7 @@ export const router = createBrowserRouter([
             { path: "versions", element: <Versions /> },
             { path: "history", element: <History /> },
             { path: "settings", element: <Settings /> },
+            { path: "tailoring", element: <Tailoring /> },
         ],
     },
     { path: "*", element: <Navigate to="/" replace /> },
