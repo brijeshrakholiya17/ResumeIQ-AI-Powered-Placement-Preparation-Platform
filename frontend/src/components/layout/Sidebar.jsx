@@ -9,6 +9,7 @@ import {
   LogOut,
   Target,
   Briefcase,
+  BrainCircuit,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -19,6 +20,7 @@ const NAV = [
   { to: "/resumes", icon: FileText, label: "Resumes" },
   { to: "/tailoring", icon: Target, label: "Tailoring" },
   { to: "/jobs", icon: Briefcase, label: "Jobs" },
+  { to: "/quiz", icon: BrainCircuit, label: "Quiz" },
   { to: "/insights", icon: BarChart3, label: "Insights" },
   { to: "/versions", icon: Layers, label: "Versions" },
   { to: "/history", icon: History, label: "History" },

@@ -14,6 +14,7 @@ import analysisRouter from "./routes/analysis.js"
 import dashboardRouter from "./routes/dashboard.js"
 import tailoringRouter from "./routes/tailoring.js"
 import jobsRouter from "./routes/jobs.js"
+import quizRouter from "./routes/quiz.js"
 
 const app = express();
 
@@ -34,6 +35,7 @@ app.use("/api/analysis", analysisRouter)
 app.use("/api", dashboardRouter)
 app.use("/api/tailoring", tailoringRouter)
 app.use("/api/jobs", jobsRouter)
+app.use("/api/quiz", quizRouter)
 
 app.use(notFound);
 app.use(errorandler)
