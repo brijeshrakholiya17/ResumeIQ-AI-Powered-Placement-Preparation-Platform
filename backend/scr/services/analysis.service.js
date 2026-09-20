@@ -58,12 +58,16 @@ async function analyzeResume(versionId, userId, targetRole) {
         throw ApiError.internal("AI failed to analyze the resume. Please try again.")
     }
 
+    const detectedRole = result.data.detectedRole || "Software Engineer"
+    const resolvedTargetRole = targetRole || detectedRole
+
     // Save analysis
     const analysis = await Analysis.create({
         userId,
         resumeId: version.resumeId,
         versionId,
-        targetRole,
+        targetRole: resolvedTargetRole,
+        detectedRole,
         atsScore: result.data.atsScore,
         scoreBreakdown: result.data.scoreBreakdown,
         issues: result.data.issues,

@@ -1,8 +1,9 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import {
   BrainCircuit, ChevronRight, RotateCcw, CheckCircle2, XCircle,
   Trophy, Target, Zap, BookOpen, Clock, BarChart3, Sparkles,
-  ChevronLeft, AlertCircle, TrendingUp, Play
+  ChevronLeft, AlertCircle, TrendingUp, Play, History as HistoryIcon,
+  Search, Award, Briefcase, Loader2
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -11,14 +12,16 @@ import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Ca
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useResumesList } from "@/hooks/useResumes";
-import { useGenerateQuiz, useSubmitQuiz, useQuizHistory } from "@/hooks/useQuiz";
-import { cn } from "@/lib/utils";
+import { useGenerateQuiz, useSubmitQuiz, useQuizHistory, useResumeRole } from "@/hooks/useQuiz";
+import { quizApi } from "@/api/quiz";
+import { cn, relativeTime } from "@/lib/utils";
 
 // ─── Phase constants ─────────────────────────────────────────────────────────
 const PHASE = { SETUP: "setup", LOADING: "loading", QUIZ: "quiz", SUBMITTING: "submitting", RESULTS: "results" };
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function Quiz() {
+  const [activeTab, setActiveTab] = useState("quiz"); // "quiz" | "history"
   const [phase, setPhase] = useState(PHASE.SETUP);
   const [quiz, setQuiz] = useState(null);
   const [answers, setAnswers] = useState({});   // { questionIndex: selectedIndex }
@@ -27,8 +30,12 @@ export default function Quiz() {
   const [difficulty, setDifficulty] = useState("normal");
   const [completedQuiz, setCompletedQuiz] = useState(null);
   const [focusTopic, setFocusTopic] = useState(null);
+  const [returnTo, setReturnTo] = useState("quiz");
+  const [reviewLoadingId, setReviewLoadingId] = useState(null);
 
   const { data: resumes = [], isLoading: resumesLoading } = useResumesList();
+  const { data: history = [], isLoading: historyLoading } = useQuizHistory();
+  const { data: roleData, isLoading: roleLoading } = useResumeRole(selectedResume);
 
   const generateMutation = useGenerateQuiz({
     onSuccess: (data) => {
@@ -43,6 +50,7 @@ export default function Quiz() {
   const submitMutation = useSubmitQuiz({
     onSuccess: (data) => {
       setCompletedQuiz(data);
+      setReturnTo("quiz");
       setPhase(PHASE.RESULTS);
     },
     onError: () => setPhase(PHASE.QUIZ),
@@ -52,7 +60,38 @@ export default function Quiz() {
     if (!selectedResume) return;
     setFocusTopic(topic);
     setPhase(PHASE.LOADING);
-    generateMutation.mutate({ resumeId: selectedResume, difficulty, focusTopic: topic });
+    generateMutation.mutate({
+      resumeId: selectedResume,
+      difficulty,
+      focusTopic: topic,
+      role: roleData?.role || null
+    });
+  }
+
+  async function handleViewPastQuiz(quizId, source = "history") {
+    setReviewLoadingId(quizId);
+    try {
+      const data = await quizApi.getOne(quizId);
+      if (data?.quiz) {
+        setCompletedQuiz(data.quiz);
+        setReturnTo(source);
+        setPhase(PHASE.RESULTS);
+      }
+    } catch (err) {
+      console.error("Failed to load quiz details", err);
+    } finally {
+      setReviewLoadingId(null);
+    }
+  }
+
+  function handleRetakeFromHistory(quizItem) {
+    if (quizItem.resumeId) {
+      setSelectedResume(quizItem.resumeId);
+    }
+    if (quizItem.difficulty) {
+      setDifficulty(quizItem.difficulty);
+    }
+    setActiveTab("quiz");
   }
 
   function handleAnswer(questionIndex, selectedIndex) {
@@ -80,11 +119,22 @@ export default function Quiz() {
 
   function handleRetry() {
     setPhase(PHASE.SETUP);
+    setActiveTab("quiz");
     setQuiz(null);
     setAnswers({});
     setCurrentQ(0);
     setCompletedQuiz(null);
     setFocusTopic(null);
+  }
+
+  function handleBackFromResults() {
+    setCompletedQuiz(null);
+    setPhase(PHASE.SETUP);
+    if (returnTo === "history") {
+      setActiveTab("history");
+    } else {
+      setActiveTab("quiz");
+    }
   }
 
   function handlePracticeWeakTopic(topic) {
@@ -96,12 +146,54 @@ export default function Quiz() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Resume Quiz"
-        description="Test your knowledge based on your own resume. Get personalized AI feedback."
-      />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <PageHeader
+          title="Resume Quiz"
+          description="Test your knowledge based on your own resume. Get personalized AI feedback."
+        />
+        {phase === PHASE.SETUP && (
+          <div className="inline-flex items-center gap-1 bg-[var(--surface)] border border-[var(--border)] p-1 rounded-full shadow-card shrink-0 self-start sm:self-auto">
+            <button
+              onClick={() => setActiveTab("quiz")}
+              className={cn(
+                "h-9 px-4 text-xs font-medium rounded-full transition-colors inline-flex items-center gap-2",
+                activeTab === "quiz"
+                  ? "bg-[var(--ink)] text-[var(--bg)] shadow-sm font-semibold"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              )}
+            >
+              <BrainCircuit size={14} />
+              Take Quiz
+            </button>
+            <button
+              onClick={() => setActiveTab("history")}
+              className={cn(
+                "h-9 px-4 text-xs font-medium rounded-full transition-colors inline-flex items-center gap-2",
+                activeTab === "history"
+                  ? "bg-[var(--ink)] text-[var(--bg)] shadow-sm font-semibold"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              )}
+            >
+              <HistoryIcon size={14} />
+              Past Quizzes
+              {history.length > 0 && (
+                <span
+                  className={cn(
+                    "tabular text-[10px] px-1.5 py-0.5 rounded-full",
+                    activeTab === "history"
+                      ? "bg-white/20 text-[var(--bg)] font-semibold"
+                      : "bg-[var(--surface-2)] text-[var(--ink-muted)]"
+                  )}
+                >
+                  {history.length}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
 
-      {phase === PHASE.SETUP && (
+      {phase === PHASE.SETUP && activeTab === "quiz" && (
         <SetupPhase
           resumes={resumes}
           resumesLoading={resumesLoading}
@@ -111,11 +203,28 @@ export default function Quiz() {
           setDifficulty={setDifficulty}
           onStart={() => handleGenerate(null)}
           isLoading={false}
+          history={history}
+          roleData={roleData}
+          roleLoading={roleLoading}
+          onReviewPastQuiz={(id) => handleViewPastQuiz(id, "quiz")}
+          reviewLoadingId={reviewLoadingId}
+          onViewAllHistory={() => setActiveTab("history")}
+        />
+      )}
+
+      {phase === PHASE.SETUP && activeTab === "history" && (
+        <PastQuizzesSection
+          history={history}
+          isLoading={historyLoading}
+          onReview={(id) => handleViewPastQuiz(id, "history")}
+          reviewLoadingId={reviewLoadingId}
+          onRetake={handleRetakeFromHistory}
+          onStartNew={() => setActiveTab("quiz")}
         />
       )}
 
       {phase === PHASE.LOADING && (
-        <LoadingPhase difficulty={difficulty} />
+        <LoadingPhase difficulty={difficulty} role={roleData?.role} />
       )}
 
       {phase === PHASE.QUIZ && quiz && (
@@ -129,6 +238,7 @@ export default function Quiz() {
           onNext={handleNext}
           onPrev={handlePrev}
           onSubmit={handleSubmit}
+          onJumpTo={setCurrentQ}
         />
       )}
 
@@ -140,6 +250,8 @@ export default function Quiz() {
         <ResultsPhase
           quiz={completedQuiz}
           onRetry={handleRetry}
+          onBack={handleBackFromResults}
+          returnTo={returnTo}
           onPracticeWeakTopic={handlePracticeWeakTopic}
           isPracticeLoading={generateMutation.isPending}
           focusTopic={focusTopic}
@@ -150,9 +262,21 @@ export default function Quiz() {
 }
 
 // ─── Setup Phase ──────────────────────────────────────────────────────────────
-function SetupPhase({ resumes, resumesLoading, selectedResume, setSelectedResume, difficulty, setDifficulty, onStart }) {
-  const { data: history = [] } = useQuizHistory();
-
+function SetupPhase({
+  resumes,
+  resumesLoading,
+  selectedResume,
+  setSelectedResume,
+  difficulty,
+  setDifficulty,
+  onStart,
+  history = [],
+  roleData,
+  roleLoading,
+  onReviewPastQuiz,
+  reviewLoadingId,
+  onViewAllHistory,
+}) {
   return (
     <div className="space-y-6">
       {/* Resume selector + difficulty */}
@@ -212,6 +336,43 @@ function SetupPhase({ resumes, resumesLoading, selectedResume, setSelectedResume
             )}
           </Card>
 
+          {/* Target Role preview based on resume analysis */}
+          {selectedResume && (
+            roleLoading ? (
+              <Card className="!p-4 border-[var(--accent)]/30 bg-[var(--surface-2)]">
+                <div className="flex items-center gap-3">
+                  <Loader2 size={18} className="text-[var(--accent)] animate-spin shrink-0" />
+                  <div>
+                    <div className="text-xs font-semibold text-[var(--ink)]">Analyzing resume for target role…</div>
+                    <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">Checking existing analysis or running automated analysis to detect the professional role.</div>
+                  </div>
+                </div>
+              </Card>
+            ) : roleData?.role ? (
+              <Card className="!p-4 border-[var(--accent)]/40 bg-[var(--accent-soft)]">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-7 w-7 rounded-lg bg-[var(--accent)] text-white flex items-center justify-center shrink-0">
+                        <Briefcase size={14} />
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-strong)]">Quiz Focus Role</div>
+                        <div className="text-sm font-bold text-[var(--ink)] leading-tight">{roleData.role}</div>
+                      </div>
+                    </div>
+                    <Badge tone="accent" className="text-[10px]">
+                      {roleData.wasJustAnalyzed ? "Freshly Analyzed" : "Resume Analyzed"}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-[var(--ink-muted)] leading-relaxed pt-1 border-t border-[var(--accent)]/20">
+                    Questions will strictly test technical concepts, architecture, and practical challenges for this role. Personal resume trivia (college, languages spoken, etc.) is disabled.
+                  </p>
+                </div>
+              </Card>
+            ) : null
+          )}
+
           {/* Difficulty selector */}
           <Card>
             <CardHeader>
@@ -226,7 +387,7 @@ function SetupPhase({ resumes, resumesLoading, selectedResume, setSelectedResume
                 onClick={() => setDifficulty("normal")}
                 icon={Target}
                 title="Normal"
-                description="Factual recall of skills, roles, and technologies from your resume."
+                description="Core concepts, standard patterns, and practical problem solving for this role."
                 badge="10 questions"
                 color="accent"
               />
@@ -235,7 +396,7 @@ function SetupPhase({ resumes, resumesLoading, selectedResume, setSelectedResume
                 onClick={() => setDifficulty("hard")}
                 icon={Zap}
                 title="Hard"
-                description="Critical thinking and application of your experience."
+                description="Architecture trade-offs, concurrency, and deep engineering judgment."
                 badge="10 questions"
                 color="warning"
               />
@@ -246,11 +407,20 @@ function SetupPhase({ resumes, resumesLoading, selectedResume, setSelectedResume
             variant="accent"
             size="lg"
             className="w-full"
-            disabled={!selectedResume}
+            disabled={!selectedResume || roleLoading}
             onClick={onStart}
           >
-            <Play size={16} />
-            Start Quiz
+            {roleLoading ? (
+              <>
+                <Loader2 size={16} className="animate-spin" />
+                Analyzing Resume…
+              </>
+            ) : (
+              <>
+                <Play size={16} />
+                Start {difficulty === "hard" ? "Hard" : "Normal"} Quiz {roleData?.role ? `(${roleData.role})` : ""}
+              </>
+            )}
           </Button>
         </div>
 
@@ -285,33 +455,367 @@ function SetupPhase({ resumes, resumesLoading, selectedResume, setSelectedResume
           {history.length > 0 && (
             <Card>
               <CardHeader>
-                <div>
+                <div className="flex items-center justify-between">
                   <CardTitle className="text-base">Recent Quizzes</CardTitle>
+                  <span className="text-xs text-[var(--ink-muted)] font-normal">{history.length} total</span>
                 </div>
               </CardHeader>
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {history.slice(0, 4).map((h) => {
                   const pct = Math.round((h.score / h.totalQuestions) * 100);
+                  const isReviewing = reviewLoadingId === h._id;
                   return (
-                    <div key={h._id} className="flex items-center gap-3">
+                    <button
+                      key={h._id}
+                      onClick={() => onReviewPastQuiz?.(h._id)}
+                      disabled={isReviewing}
+                      className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[var(--surface-2)] transition text-left group"
+                    >
                       <div className={cn(
                         "h-8 w-8 rounded-xl flex items-center justify-center text-xs font-bold shrink-0",
-                        pct >= 80 ? "bg-green-100 text-green-700" : pct >= 50 ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700"
+                        pct >= 80 ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : pct >= 50 ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"
                       )}>
                         {pct}%
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="text-xs font-medium truncate">{h.resumeTitle}</div>
-                        <div className="text-[10px] text-[var(--ink-muted)] capitalize">{h.difficulty} · {h.score}/{h.totalQuestions}</div>
+                        <div className="text-xs font-medium truncate group-hover:text-[var(--accent)] transition-colors">{h.resumeTitle}</div>
+                        <div className="text-[10px] text-[var(--ink-muted)] capitalize">{h.difficulty} · {h.score}/{h.totalQuestions} · {relativeTime(h.completedAt || h.createdAt)}</div>
                       </div>
-                    </div>
+                      <ChevronRight size={13} className="text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                    </button>
                   );
                 })}
               </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full text-xs text-[var(--accent)] hover:text-[var(--accent-strong)] justify-between mt-2 pt-2 border-t border-[var(--border)]"
+                onClick={onViewAllHistory}
+              >
+                <span>View all {history.length} past quizzes</span>
+                <ChevronRight size={13} />
+              </Button>
             </Card>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// ─── Past Quizzes Section ─────────────────────────────────────────────────────
+function PastQuizzesSection({ history = [], isLoading, onReview, reviewLoadingId, onRetake, onStartNew }) {
+  const [filterDifficulty, setFilterDifficulty] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const stats = useMemo(() => {
+    if (!history || history.length === 0) {
+      return { total: 0, avgPct: 0, bestPct: 0, hardCount: 0 };
+    }
+    const total = history.length;
+    let sumScore = 0;
+    let sumQuestions = 0;
+    let maxPct = 0;
+    let hard = 0;
+
+    for (const h of history) {
+      const qCount = h.totalQuestions || 10;
+      sumScore += h.score || 0;
+      sumQuestions += qCount;
+      const pct = Math.round(((h.score || 0) / qCount) * 100);
+      if (pct > maxPct) maxPct = pct;
+      if (h.difficulty === "hard") hard += 1;
+    }
+
+    const avgPct = sumQuestions > 0 ? Math.round((sumScore / sumQuestions) * 100) : 0;
+    return { total, avgPct, bestPct: maxPct, hardCount: hard };
+  }, [history]);
+
+  const filteredHistory = useMemo(() => {
+    return history.filter((h) => {
+      if (filterDifficulty !== "all" && h.difficulty !== filterDifficulty) {
+        return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchTitle = (h.resumeTitle || "").toLowerCase().includes(q);
+        const matchTopic = (h.focusTopic || "").toLowerCase().includes(q);
+        if (!matchTitle && !matchTopic) return false;
+      }
+      return true;
+    });
+  }, [history, filterDifficulty, searchQuery]);
+
+  const normalCount = useMemo(() => history.filter((h) => h.difficulty === "normal").length, [history]);
+  const hardCount = useMemo(() => history.filter((h) => h.difficulty === "hard").length, [history]);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-24 rounded-2xl" />
+          ))}
+        </div>
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-28 rounded-2xl" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (history.length === 0) {
+    return (
+      <Card className="py-12">
+        <EmptyState
+          icon={HistoryIcon}
+          title="No completed quizzes yet"
+          description="Test your skills and resume knowledge with an AI quiz. Your results, score breakdown, and improvement feedback will appear here."
+          action={
+            <Button variant="accent" onClick={onStartNew} className="mt-2">
+              <Play size={15} />
+              Take Your First Quiz
+            </Button>
+          }
+        />
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Metric Cards Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <Card className="!p-4">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-[var(--accent-soft)] flex items-center justify-center shrink-0">
+              <Trophy size={18} className="text-[var(--accent-strong)]" />
+            </div>
+            <div>
+              <div className="text-2xl font-bold font-display">{stats.total}</div>
+              <div className="text-xs text-[var(--ink-muted)]">Quizzes Taken</div>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="!p-4">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-green-500/10 flex items-center justify-center shrink-0">
+              <TrendingUp size={18} className="text-green-600" />
+            </div>
+            <div>
+              <div className="text-2xl font-bold font-display">{stats.avgPct}%</div>
+              <div className="text-xs text-[var(--ink-muted)]">Average Score</div>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="!p-4">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-amber-500/10 flex items-center justify-center shrink-0">
+              <Award size={18} className="text-amber-500" />
+            </div>
+            <div>
+              <div className="text-2xl font-bold font-display">{stats.bestPct}%</div>
+              <div className="text-xs text-[var(--ink-muted)]">Best Score</div>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="!p-4">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-purple-500/10 flex items-center justify-center shrink-0">
+              <Zap size={18} className="text-purple-600" />
+            </div>
+            <div>
+              <div className="text-2xl font-bold font-display">{stats.hardCount}</div>
+              <div className="text-xs text-[var(--ink-muted)]">Hard Quizzes</div>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--surface)] border border-[var(--border)] p-2.5 rounded-2xl shadow-card">
+        {/* Difficulty Filter Tabs */}
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {[
+            { key: "all", label: "All", count: history.length },
+            { key: "normal", label: "Normal", count: normalCount },
+            { key: "hard", label: "Hard", count: hardCount },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setFilterDifficulty(tab.key)}
+              className={cn(
+                "h-8 px-3 text-xs font-medium rounded-xl transition-all whitespace-nowrap inline-flex items-center gap-1.5",
+                filterDifficulty === tab.key
+                  ? "bg-[var(--accent)] text-white shadow-sm font-semibold"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)]"
+              )}
+            >
+              <span>{tab.label}</span>
+              <span className={cn(
+                "text-[10px] px-1.5 py-0.5 rounded-full tabular",
+                filterDifficulty === tab.key ? "bg-white/25 text-white" : "bg-[var(--surface-2)] text-[var(--ink-muted)]"
+              )}>
+                {tab.count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Search */}
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)]" />
+          <input
+            type="text"
+            placeholder="Search by resume or topic…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-[var(--surface-2)] border border-transparent focus:border-[var(--accent)] focus:bg-[var(--surface)] text-[var(--ink)] outline-none transition-all placeholder:text-[var(--ink-muted)]"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink)] text-xs"
+            >
+              ×
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Quizzes List */}
+      {filteredHistory.length === 0 ? (
+        <Card className="py-12">
+          <EmptyState
+            icon={Search}
+            title="No quizzes match your filter"
+            description="Try clearing your search or switching to another difficulty."
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setFilterDifficulty("all");
+                  setSearchQuery("");
+                }}
+                className="mt-2"
+              >
+                Reset Filters
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {filteredHistory.map((h) => {
+            const pct = Math.round(((h.score || 0) / (h.totalQuestions || 10)) * 100);
+            const isPassing = pct >= 70;
+            const isMedium = pct >= 50 && pct < 70;
+            const isReviewing = reviewLoadingId === h._id;
+
+            return (
+              <Card
+                key={h._id}
+                className="group hover:border-[var(--accent)]/50 transition-all duration-200 !p-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  {/* Left: Score + Info */}
+                  <div className="flex items-start sm:items-center gap-4 min-w-0">
+                    {/* Score Badge */}
+                    <div
+                      className={cn(
+                        "h-12 w-12 rounded-2xl flex flex-col items-center justify-center font-bold shrink-0 transition-transform group-hover:scale-105",
+                        isPassing
+                          ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border border-green-200 dark:border-green-800"
+                          : isMedium
+                            ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800"
+                            : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800"
+                      )}
+                    >
+                      <span className="text-sm font-display leading-none">{pct}%</span>
+                      <span className="text-[10px] font-normal opacity-85 mt-0.5">{h.score}/{h.totalQuestions}</span>
+                    </div>
+
+                    {/* Metadata */}
+                      <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-sm text-[var(--ink)] truncate max-w-md">
+                          {h.resumeTitle || "Resume Quiz"}
+                        </span>
+                        {h.role && (
+                          <Badge tone="accent" className="flex items-center gap-1 text-[11px]">
+                            <Briefcase size={11} />
+                            {h.role}
+                          </Badge>
+                        )}
+                        <Badge tone={h.difficulty === "hard" ? "warning" : "neutral"}>
+                          {h.difficulty === "hard" ? "Hard" : "Normal"}
+                        </Badge>
+                        {h.focusTopic && (
+                          <Badge tone="neutral" className="flex items-center gap-1">
+                            <Target size={10} />
+                            {h.focusTopic}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 text-xs text-[var(--ink-muted)]">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock size={12} />
+                          {relativeTime(h.completedAt || h.createdAt)}
+                        </span>
+                        <span>•</span>
+                        <span>
+                          {new Date(h.completedAt || h.createdAt).toLocaleDateString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Actions */}
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onRetake(h)}
+                      title="Retake quiz with this resume"
+                      className="text-xs"
+                    >
+                      <RotateCcw size={12} />
+                      <span className="hidden sm:inline">Retake</span>
+                    </Button>
+                    <Button
+                      variant="accent"
+                      size="sm"
+                      onClick={() => onReview(h._id)}
+                      disabled={isReviewing}
+                      className="text-xs min-w-[110px]"
+                    >
+                      {isReviewing ? (
+                        <span>Loading…</span>
+                      ) : (
+                        <>
+                          <BookOpen size={12} />
+                          <span>Review Quiz</span>
+                          <ChevronRight size={12} />
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -352,7 +856,7 @@ function DifficultyCard({ selected, onClick, icon: Icon, title, description, bad
 }
 
 // ─── Loading Phase ────────────────────────────────────────────────────────────
-function LoadingPhase({ difficulty }) {
+function LoadingPhase({ difficulty, role }) {
   const [dots, setDots] = useState(".");
   useEffect(() => {
     const t = setInterval(() => setDots(d => d.length >= 3 ? "." : d + "."), 500);
@@ -367,10 +871,14 @@ function LoadingPhase({ difficulty }) {
         </div>
         <div className="absolute inset-0 rounded-full border-2 border-[var(--accent)]/30 animate-ping" />
       </div>
-      <div className="text-center space-y-2">
+      <div className="text-center space-y-2 max-w-md">
         <div className="font-display text-xl font-semibold">Generating your quiz{dots}</div>
-        <div className="text-sm text-[var(--ink-muted)]">
-          AI is crafting {difficulty === "hard" ? "challenging" : "personalized"} questions from your resume
+        <div className="text-sm text-[var(--ink-muted)] leading-relaxed">
+          AI is crafting {difficulty === "hard" ? "challenging" : "practical"} technical questions for{" "}
+          <span className="font-semibold text-[var(--ink)]">{role || "your role"}</span>
+        </div>
+        <div className="text-xs text-[var(--ink-muted)]">
+          Questions test role-based technical concepts and engineering decisions — personal trivia is disabled.
         </div>
       </div>
       <div className="w-48 h-1.5 rounded-full bg-[var(--surface-2)] overflow-hidden">
@@ -381,7 +889,7 @@ function LoadingPhase({ difficulty }) {
 }
 
 // ─── Quiz Phase ───────────────────────────────────────────────────────────────
-function QuizPhase({ quiz, currentQ, answers, answeredCount, totalQ, onAnswer, onNext, onPrev, onSubmit }) {
+function QuizPhase({ quiz, currentQ, answers, answeredCount, totalQ, onAnswer, onNext, onPrev, onSubmit, onJumpTo }) {
   const question = quiz.questions[currentQ];
   const selectedAnswer = answers[currentQ];
   const hasAnswered = selectedAnswer !== undefined;
@@ -399,6 +907,12 @@ function QuizPhase({ quiz, currentQ, answers, answeredCount, totalQ, onAnswer, o
             Question <span className="font-semibold text-[var(--ink)]">{currentQ + 1}</span> of {totalQ}
           </span>
           <div className="flex items-center gap-2">
+            {quiz.role && (
+              <Badge tone="accent" className="flex items-center gap-1">
+                <Briefcase size={11} />
+                {quiz.role}
+              </Badge>
+            )}
             <Badge tone="neutral">{quiz.difficulty === "hard" ? "Hard" : "Normal"}</Badge>
             <span className="text-xs text-[var(--ink-muted)]">{answeredCount}/{totalQ} answered</span>
           </div>
@@ -410,19 +924,20 @@ function QuizPhase({ quiz, currentQ, answers, answeredCount, totalQ, onAnswer, o
             style={{ width: `${progress}%` }}
           />
         </div>
-        {/* Question dots */}
+        {/* Question dots — click to jump */}
         <div className="flex gap-1.5 flex-wrap">
           {quiz.questions.map((_, i) => (
             <button
               key={i}
-              onClick={() => {}}
+              title={`Go to question ${i + 1}${answers[i] !== undefined ? " (answered)" : " (unanswered)"}`}
+              onClick={() => onJumpTo(i)}
               className={cn(
-                "h-2 w-2 rounded-full transition-all duration-200",
+                "h-2 rounded-full transition-all duration-200 cursor-pointer hover:opacity-80",
                 i === currentQ
                   ? "bg-[var(--accent)] w-5"
                   : answers[i] !== undefined
-                    ? "bg-[var(--accent)]/50"
-                    : "bg-[var(--border)]"
+                    ? "bg-[var(--accent)]/50 w-2"
+                    : "bg-[var(--border)] w-2"
               )}
             />
           ))}
@@ -500,6 +1015,7 @@ function QuizPhase({ quiz, currentQ, answers, answeredCount, totalQ, onAnswer, o
               <ChevronRight size={16} />
             </Button>
           )}
+          {/* Always show Submit when all answered, or on last question */}
           {(isLast || allAnswered) && (
             <Button
               variant="accent"
@@ -509,7 +1025,7 @@ function QuizPhase({ quiz, currentQ, answers, answeredCount, totalQ, onAnswer, o
               className="min-w-[140px]"
             >
               <Trophy size={16} />
-              {allAnswered ? "Submit Quiz" : `${totalQ - answeredCount} left`}
+              {allAnswered ? "Submit Quiz" : `Answer ${totalQ - answeredCount} more`}
             </Button>
           )}
         </div>
@@ -542,7 +1058,7 @@ function SubmittingPhase() {
 }
 
 // ─── Results Phase ────────────────────────────────────────────────────────────
-function ResultsPhase({ quiz, onRetry, onPracticeWeakTopic, isPracticeLoading, focusTopic }) {
+function ResultsPhase({ quiz, onRetry, onBack, returnTo, onPracticeWeakTopic, isPracticeLoading, focusTopic }) {
   const score = quiz.score;
   const total = quiz.totalQuestions;
   const pct = total > 0 ? Math.round((score / total) * 100) : 0;
@@ -562,6 +1078,23 @@ function ResultsPhase({ quiz, onRetry, onPracticeWeakTopic, isPracticeLoading, f
 
   return (
     <div className="space-y-6">
+      {/* Top Navigation */}
+      <div className="flex items-center justify-between">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onBack}
+          className="text-[var(--ink-muted)] hover:text-[var(--ink)] gap-1.5 -ml-2"
+        >
+          <ChevronLeft size={15} />
+          {returnTo === "history" ? "Back to Past Quizzes" : "Back to Quiz Setup"}
+        </Button>
+        <span className="text-xs text-[var(--ink-muted)] inline-flex items-center gap-1.5">
+          <Clock size={12} />
+          Completed {quiz.completedAt ? relativeTime(quiz.completedAt) : "recently"}
+        </span>
+      </div>
+
       {/* Score hero */}
       <Card className="overflow-hidden">
         <div className="flex flex-col sm:flex-row items-center gap-8 py-4">
@@ -589,6 +1122,7 @@ function ResultsPhase({ quiz, onRetry, onPracticeWeakTopic, isPracticeLoading, f
             <div>
               <div className={cn("font-display text-2xl font-semibold", grade.color)}>{grade.label}</div>
               <div className="text-[var(--ink-muted)] text-sm mt-1">
+                {quiz.role && <span className="font-semibold text-[var(--ink)]">{quiz.role} · </span>}
                 {quiz.focusTopic ? `Focused on: ${quiz.focusTopic}` : `${quiz.difficulty === "hard" ? "Hard" : "Normal"} difficulty · ${quiz.resumeTitle}`}
               </div>
             </div>
@@ -600,6 +1134,10 @@ function ResultsPhase({ quiz, onRetry, onPracticeWeakTopic, isPracticeLoading, f
             )}
 
             <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
+              <Button variant="secondary" size="sm" onClick={onBack}>
+                <ChevronLeft size={13} />
+                {returnTo === "history" ? "Back to Past Quizzes" : "Back to Setup"}
+              </Button>
               <Button variant="outline" size="sm" onClick={onRetry}>
                 <RotateCcw size={13} />
                 New Quiz

@@ -64,6 +64,7 @@ const quizSchema = new mongoose.Schema(
             required: true
         },
         resumeTitle: { type: String, default: "Resume" },
+        role: { type: String, default: "Software Engineer" },
         difficulty: {
             type: String,
             enum: ["normal", "hard"],

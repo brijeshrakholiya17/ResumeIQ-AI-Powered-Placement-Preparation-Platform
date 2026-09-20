@@ -68,6 +68,7 @@ const analysisSchema = new mongoose.Schema(
             index: true
         },
         targetRole: { type: String },
+        detectedRole: { type: String },
         atsScore: { type: Number, min: 0, max: 100, required: true },
         scoreBreakdown: scoreBreakdownSchema,
         issues: { type: [issueSchema], default: [] },

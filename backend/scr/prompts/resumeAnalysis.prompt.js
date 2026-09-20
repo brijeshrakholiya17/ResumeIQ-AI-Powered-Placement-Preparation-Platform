@@ -5,6 +5,7 @@ import { z } from "zod"
  * Matches the Analysis model fields that Gemini needs to produce.
  */
 export const analysisSchema = z.object({
+    detectedRole: z.string().optional().default("Software Engineer"),
     atsScore: z.number().min(0).max(100).optional().default(0),
     scoreBreakdown: z.object({
         keywords: z.number().min(0).max(25).optional().default(0),
@@ -46,7 +47,7 @@ export const analysisSchema = z.object({
 export function getAnalysisPrompt(rawText, targetRole) {
     const targetRoleText = targetRole 
         ? `\nThe candidate is specifically targeting the role of: "${targetRole}". Focus your ATS evaluation, keyword missing/present analysis, and resume scoring based on this specific role.` 
-        : `\nEvaluate this resume as a general Applicant Tracking System and recruiter would for the candidate's inferred field.`;
+        : `\nEvaluate this resume as a general Applicant Tracking System and recruiter would for the candidate's inferred field. Identify the candidate's primary job role accurately.`;
 
     return `You are an expert resume reviewer, senior technical recruiter, and ATS (Applicant Tracking System) specialist. Analyze the following resume and provide a comprehensive evaluation.${targetRoleText}
 
@@ -54,6 +55,7 @@ IMPORTANT: Return a single flat JSON object using EXACTLY the field names below.
 
 Required JSON structure:
 {
+  "detectedRole": "<concise primary job role this resume is based on, e.g. Full Stack Developer, Frontend Engineer, Backend Developer, DevOps Engineer, Data Scientist, Product Manager>",
   "atsScore": <number 0-100>,
   "scoreBreakdown": { "keywords": <0-25>, "formatting": <0-25>, "impact": <0-25>, "clarity": <0-25> },
   "issues": [{ "title": "", "severity": "low|medium|high", "explanation": "", "fix": "" }],

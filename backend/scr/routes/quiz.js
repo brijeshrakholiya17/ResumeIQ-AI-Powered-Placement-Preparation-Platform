@@ -1,5 +1,5 @@
 import express from "express"
-import { generate, submit, history, getOne } from "../controllers/quiz.controller.js"
+import { generate, submit, history, getOne, getResumeRole } from "../controllers/quiz.controller.js"
 import protect from "../middleware/auth.js"
 
 const router = express.Router()
@@ -9,6 +9,7 @@ router.use(protect)
 
 // Must be above /:quizId to avoid route conflict
 router.get("/history", history)
+router.get("/role/:resumeId", getResumeRole)
 router.post("/generate", generate)
 
 router.post("/:quizId/submit", submit)

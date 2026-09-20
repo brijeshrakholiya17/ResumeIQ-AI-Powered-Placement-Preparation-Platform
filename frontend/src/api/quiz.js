@@ -2,13 +2,14 @@ import { apiClient } from "./client";
 
 export const quizApi = {
     /**
-     * Generate a new quiz.
+     * Generate a new quiz based on resume and role.
      * @param {string} resumeId
      * @param {"normal"|"hard"} difficulty
      * @param {string|null} focusTopic - optional topic to focus on
+     * @param {string|null} role - optional target role
      */
-    generate: (resumeId, difficulty = "normal", focusTopic = null) =>
-        apiClient.post("/quiz/generate", { resumeId, difficulty, focusTopic }),
+    generate: (resumeId, difficulty = "normal", focusTopic = null, role = null) =>
+        apiClient.post("/quiz/generate", { resumeId, difficulty, focusTopic, role }),
 
     /**
      * Submit answers for a quiz.
@@ -27,4 +28,9 @@ export const quizApi = {
      * Get a single quiz by ID.
      */
     getOne: (quizId) => apiClient.get(`/quiz/${quizId}`),
+
+    /**
+     * Get or auto-analyze the resume and return its role.
+     */
+    getRole: (resumeId) => apiClient.get(`/quiz/role/${resumeId}`),
 };

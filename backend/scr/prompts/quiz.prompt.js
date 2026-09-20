@@ -34,21 +34,37 @@ export const quizFeedbackSchema = z.object({
 
 /**
  * Build the prompt to generate quiz questions from a resume.
+ * Strictly generates role-based technical, architectural, and domain questions.
+ * Strictly forbids personal, biographical, or resume-text trivia questions.
  */
-export function getQuizGenerationPrompt(rawText, difficulty, questionCount = 10, focusTopic = null) {
+export function getQuizGenerationPrompt(rawText, role = "Software Engineer", difficulty = "normal", questionCount = 10, focusTopic = null) {
+    const roleTitle = role || "Software Engineer";
+
     const difficultyInstructions = difficulty === "hard"
-        ? `Questions must be HARD. They should require reasoning, application, and deeper understanding. 
-           For example: "Given your experience with X at Company Y, which approach would best solve Z?" 
-           Avoid simple factual recall — push the candidate to think critically about their own experience.`
-        : `Questions should be NORMAL difficulty. Focus on factual recall of skills, technologies, roles, 
-           and experiences mentioned in the resume. For example: "Which programming language did you use at Company X?" 
-           or "What was your role at Company Y?"`
+        ? `Questions must be HARD, senior-level interview questions for a "${roleTitle}".
+           Focus on advanced architecture, system design trade-offs, concurrency/scalability bottlenecks, tricky edge cases, deep debugging, and performance optimization.
+           Avoid straightforward syntax questions — test deep practical competence and engineering judgment.`
+        : `Questions should be NORMAL difficulty technical interview questions for a "${roleTitle}".
+           Focus on core conceptual understanding, standard patterns, framework/language mechanics, best practices, and practical problem solving.`;
 
     const focusInstruction = focusTopic
-        ? `IMPORTANT: Focus ALL questions specifically on the topic: "${focusTopic}". Only generate questions related to this area.`
-        : `Vary topics across different sections of the resume (skills, experience, projects, education, etc).`
+        ? `IMPORTANT: Focus ALL questions specifically on the topic: "${focusTopic}" within the context of a "${roleTitle}".`
+        : `Cover a balanced range of technical competencies, tools, frameworks, and practical problem-solving areas relevant to a "${roleTitle}".`;
 
-    return `You are an expert technical interviewer and career coach. Based on the resume below, generate exactly ${questionCount} multiple-choice quiz questions to test the candidate's knowledge of their own experience and skills.
+    return `You are a Principal Technical Interviewer conducting a professional technical assessment for a candidate targeting the role of: "${roleTitle}".
+
+Based on the candidate's resume (provided below to understand their technical stack, domain, and experience level), generate exactly ${questionCount} multiple-choice technical interview questions for the role of "${roleTitle}".
+
+## CRITICAL RULES - STRICTLY ENFORCED:
+1. ROLE-BASED TECHNICAL & DOMAIN QUESTIONS ONLY:
+   - Every single question must test actual technical skills, domain concepts, architecture, problem-solving, or engineering judgment required for a "${roleTitle}".
+   - Frame questions as real technical interview problems (e.g., "When optimizing component re-renders with heavy state updates, what is the trade-off of using memoization?", "In a high-throughput microservices architecture, how should distributed transactions be handled across independent databases?", "Which indexing strategy is optimal for high-frequency time-series queries?").
+
+2. STRICTLY FORBIDDEN - ABSOLUTELY NO PERSONAL OR RESUME TRIVIA:
+   - NEVER ask personal, biographical, or background trivia about the candidate.
+   - DO NOT ask questions like: "Which university did you study at?", "Where did you graduate from?", "What degree do you hold?", "Which company did you work for in 2021?", "What programming language did you add to your resume?", "What was your title at company X?", "Which certification did you list?".
+   - DO NOT ask "meta" questions about what words are written on the resume document.
+   - All questions must be valid technical/professional interview questions that any qualified "${roleTitle}" could be asked in an interview.
 
 ## Difficulty: ${difficulty.toUpperCase()}
 ${difficultyInstructions}
@@ -59,10 +75,9 @@ ${focusInstruction}
 ## Requirements
 - Each question must have EXACTLY 4 answer options (A, B, C, D).
 - Only one option is correct (correctIndex is 0-based: 0=A, 1=B, 2=C, 3=D).
-- The "topic" field should be a short label like "Python", "Backend Development", "Leadership", "Project Management", etc.
-- The "explanation" field should explain WHY the correct answer is right (1-2 sentences).
-- All questions must be directly grounded in the resume content — do NOT invent skills or experiences not mentioned.
-- Make wrong answers plausible (not obviously incorrect).
+- The "topic" field should be a concise technical topic label (e.g., "React State Management", "Database Indexing", "REST vs GraphQL", "Concurrency", "System Design", "Cloud Infrastructure").
+- The "explanation" field should explain WHY the correct answer is right and why other options are suboptimal (1-2 sentences).
+- Make wrong answers plausible and technically thoughtful.
 
 ## Output Format
 Return ONLY a valid JSON object with this exact structure:
@@ -83,7 +98,7 @@ Return ONLY a valid JSON object with this exact structure:
   ]
 }
 
-## Resume:
+## Candidate Resume (for tech stack and domain context):
 ---
 ${rawText}
 ---`
@@ -92,7 +107,7 @@ ${rawText}
 /**
  * Build the prompt for AI feedback after the quiz is completed.
  */
-export function getQuizFeedbackPrompt(rawText, questions, answers, score, totalQuestions, difficulty) {
+export function getQuizFeedbackPrompt(rawText, role = "Software Engineer", questions, answers, score, totalQuestions, difficulty) {
     const answeredDetails = questions.map((q, i) => {
         const answer = answers.find(a => a.questionIndex === i)
         const selectedOption = answer ? q.options[answer.selectedIndex]?.text : "Not answered"
@@ -103,9 +118,10 @@ export function getQuizFeedbackPrompt(rawText, questions, answers, score, totalQ
   User answered: "${selectedOption}" — ${isCorrect ? "✓ CORRECT" : "✗ WRONG"}`
     }).join("\n\n")
 
-    return `You are a career coach reviewing a candidate's quiz performance based on their resume.
+    return `You are a Principal Engineering Hiring Manager reviewing a candidate's technical interview quiz performance for the role of: "${role}".
 
 ## Quiz Info
+- Target Role: ${role}
 - Difficulty: ${difficulty}
 - Score: ${score} / ${totalQuestions}
 - Percentage: ${Math.round((score / totalQuestions) * 100)}%
@@ -113,16 +129,16 @@ export function getQuizFeedbackPrompt(rawText, questions, answers, score, totalQ
 ## Question-by-Question Breakdown:
 ${answeredDetails}
 
-## Resume (for context):
+## Candidate Resume (for context):
 ---
 ${rawText}
 ---
 
-Based on the quiz performance above, provide personalized feedback. Return ONLY a valid JSON object:
+Based on the technical performance above in relation to the "${role}" role, provide personalized, actionable feedback. Return ONLY a valid JSON object:
 {
-  "summary": "2-3 sentence overall assessment of the performance",
-  "strengths": ["strength 1", "strength 2"],
-  "improvements": ["area to improve 1", "area to improve 2"],
+  "summary": "2-3 sentence assessment of the candidate's technical readiness for the ${role} role",
+  "strengths": ["technical strength 1", "technical strength 2"],
+  "improvements": ["technical area to improve 1", "technical area to improve 2"],
   "topicBreakdown": [
     {
       "topic": "Topic name",
@@ -133,5 +149,5 @@ Based on the quiz performance above, provide personalized feedback. Return ONLY 
   ]
 }
 
-Be specific, encouraging, and actionable. Reference the actual resume content in your feedback.`
+Be specific, encouraging, and actionable. Focus on technical mastery and role expectations.`
 }

@@ -2,18 +2,27 @@ import asyncHandler from "../utils/asyncHandler.js"
 import quizService from "../services/quiz.service.js"
 
 /**
+ * GET /api/quiz/role/:resumeId
+ * Resolve or auto-analyze the resume and return its primary role.
+ */
+export const getResumeRole = asyncHandler(async (req, res) => {
+    const roleInfo = await quizService.resolveResumeRole(req.params.resumeId, req.user._id)
+    res.status(200).json(roleInfo)
+})
+
+/**
  * POST /api/quiz/generate
- * Generate a new quiz from a resume.
- * Body: { resumeId, difficulty, focusTopic? }
+ * Generate a new quiz from a resume based on its role.
+ * Body: { resumeId, difficulty, focusTopic?, role? }
  */
 export const generate = asyncHandler(async (req, res) => {
-    const { resumeId, difficulty = "normal", focusTopic } = req.body
+    const { resumeId, difficulty = "normal", focusTopic, role } = req.body
 
     if (!resumeId) {
         return res.status(400).json({ error: { message: "resumeId is required" } })
     }
 
-    const quiz = await quizService.generateQuiz(resumeId, req.user._id, difficulty, focusTopic || null)
+    const quiz = await quizService.generateQuiz(resumeId, req.user._id, difficulty, focusTopic || null, role || null)
 
     res.status(201).json({
         message: "Quiz generated successfully",

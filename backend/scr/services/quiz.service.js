@@ -5,6 +5,8 @@ import env from "../config/env.js"
 import Quiz from "../models/Quiz.js"
 import Resume from "../models/Resume.js"
 import ResumeVersion from "../models/ResumeVersion.js"
+import Analysis from "../models/Analysis.js"
+import analysisService from "./analysis.service.js"
 import ApiError from "../utils/ApiError.js"
 import { retryLlm } from "../utils/retryLlm.js"
 import {
@@ -17,9 +19,112 @@ import {
 const QUESTION_COUNT = 10
 
 /**
- * Generate a quiz from a resume's latest version.
+ * Fast LLM fallback to detect the professional role from resume text.
  */
-async function generateQuiz(resumeId, userId, difficulty = "normal", focusTopic = null) {
+async function detectRoleFromText(rawText) {
+    try {
+        const response = await retryLlm(() => llm.chat.completions.create({
+            model: env.llmModel,
+            messages: [
+                {
+                    role: "system",
+                    content: "You are an expert technical recruiter. Based on the resume text, determine the single most accurate primary professional job title/role (e.g. 'Full Stack Developer', 'Frontend Engineer', 'Backend Engineer', 'DevOps Engineer', 'Data Scientist', 'iOS Developer', 'Product Manager'). Return ONLY the 2-4 word job title without quotes or punctuation."
+                },
+                {
+                    role: "user",
+                    content: rawText.slice(0, 3500)
+                }
+            ]
+        }))
+        const role = response.choices[0]?.message?.content?.trim().replace(/^["']|["']$/g, "")
+        return role || "Software Engineer"
+    } catch (err) {
+        console.error("Failed to detect role from text:", err)
+        return "Software Engineer"
+    }
+}
+
+/**
+ * Check if the resume has been analyzed before.
+ * If analyzed: retrieve the role it is based on.
+ * If NOT analyzed: analyze the resume first, find the role, and save the analysis.
+ */
+async function getOrDetectResumeRole(resume, version, userId, requestedRole = null) {
+    if (requestedRole && requestedRole.trim()) {
+        return { role: requestedRole.trim(), isAnalyzed: true, wasJustAnalyzed: false }
+    }
+
+    // 1. Check if an Analysis already exists
+    let analysis = await Analysis.findOne({ versionId: version._id, userId }).sort({ createdAt: -1 })
+    if (!analysis) {
+        analysis = await Analysis.findOne({ resumeId: resume._id, userId }).sort({ createdAt: -1 })
+    }
+
+    let wasJustAnalyzed = false
+
+    if (!analysis) {
+        // Resume has not been analyzed before! Run analysis now to find role & score
+        try {
+            console.log(`[Quiz] Resume ${resume._id} not analyzed before. Running analysis...`)
+            analysis = await analysisService.analyzeResume(version._id, userId)
+            wasJustAnalyzed = true
+        } catch (err) {
+            console.error("[Quiz] Auto-analysis of resume failed:", err)
+        }
+    }
+
+    // Extract role from analysis
+    let role = analysis?.targetRole?.trim() || analysis?.detectedRole?.trim()
+
+    // Fallback: check parsed sections basics or experience
+    if (!role) {
+        role = version.parsedSections?.basics?.title?.trim() ||
+               version.parsedSections?.experience?.[0]?.role?.trim()
+    }
+
+    // Fallback: fast LLM extraction
+    if (!role) {
+        role = await detectRoleFromText(version.rawText)
+    }
+
+    // Cache detected role back onto the analysis if missing
+    if (analysis && !analysis.targetRole) {
+        await Analysis.findByIdAndUpdate(analysis._id, {
+            targetRole: role,
+            detectedRole: role
+        })
+    }
+
+    return {
+        role: role || "Software Engineer",
+        isAnalyzed: true,
+        wasJustAnalyzed,
+        analysisId: analysis?._id || null
+    }
+}
+
+/**
+ * Public resolver to check/analyze a resume and return its role.
+ */
+async function resolveResumeRole(resumeId, userId) {
+    const resume = await Resume.findOne({ _id: resumeId, userId }).lean()
+    if (!resume) throw ApiError.notFound("Resume not found")
+
+    const version = await ResumeVersion.findOne({ resumeId })
+        .sort({ versionNumber: -1 })
+        .lean()
+
+    if (!version) throw ApiError.notFound("No resume version found")
+    if (!version.rawText) throw ApiError.badRequest("Resume has no text to analyze")
+
+    return getOrDetectResumeRole(resume, version, userId)
+}
+
+/**
+ * Generate a quiz from a resume's latest version.
+ * Ensures the resume is analyzed, role is detected, and questions are generated based on the role only.
+ */
+async function generateQuiz(resumeId, userId, difficulty = "normal", focusTopic = null, requestedRole = null) {
     // Validate resume belongs to user
     const resume = await Resume.findOne({ _id: resumeId, userId }).lean()
     if (!resume) throw ApiError.notFound("Resume not found")
@@ -32,18 +137,22 @@ async function generateQuiz(resumeId, userId, difficulty = "normal", focusTopic 
     if (!version) throw ApiError.notFound("No resume version found")
     if (!version.rawText) throw ApiError.badRequest("Resume has no text to generate quiz from")
 
-    // Call LLM to generate quiz questions
+    // Resolve or detect role (triggers analysis if not analyzed before)
+    const roleInfo = await getOrDetectResumeRole(resume, version, userId, requestedRole)
+    const targetRole = roleInfo.role || "Software Engineer"
+
+    // Call LLM to generate role-based quiz questions
     let questions
     try {
         const schema = zodToJsonSchema(quizGenerationSchema, { name: "QuizGeneration" })
-        const prompt = getQuizGenerationPrompt(version.rawText, difficulty, QUESTION_COUNT, focusTopic)
+        const prompt = getQuizGenerationPrompt(version.rawText, targetRole, difficulty, QUESTION_COUNT, focusTopic)
 
         const response = await retryLlm(() => llm.chat.completions.create({
             model: env.llmModel,
             messages: [
                 {
                     role: "system",
-                    content: `You are a quiz generator. Return ONLY valid JSON matching this schema:\n${JSON.stringify(schema, null, 2)}`
+                    content: `You are a technical interviewer generating role-based interview questions. Return ONLY valid JSON matching this schema:\n${JSON.stringify(schema, null, 2)}`
                 },
                 { role: "user", content: prompt }
             ],
@@ -58,12 +167,13 @@ async function generateQuiz(resumeId, userId, difficulty = "normal", focusTopic 
         throw ApiError.internal("AI failed to generate quiz questions. Please try again.")
     }
 
-    // Save quiz to DB
+    // Save quiz to DB with role
     const quiz = await Quiz.create({
         userId,
         resumeId,
         versionId: version._id,
         resumeTitle: resume.title || "Resume",
+        role: targetRole,
         difficulty,
         focusTopic,
         questions,
@@ -103,6 +213,7 @@ async function submitAnswers(quizId, userId, userAnswers) {
         const schema = zodToJsonSchema(quizFeedbackSchema, { name: "QuizFeedback" })
         const prompt = getQuizFeedbackPrompt(
             version?.rawText || "",
+            quiz.role || "Software Engineer",
             quiz.questions,
             scoredAnswers,
             score,
@@ -115,7 +226,7 @@ async function submitAnswers(quizId, userId, userAnswers) {
             messages: [
                 {
                     role: "system",
-                    content: `You are a career coach. Return ONLY valid JSON matching this schema:\n${JSON.stringify(schema, null, 2)}`
+                    content: `You are a technical hiring manager evaluating role performance. Return ONLY valid JSON matching this schema:\n${JSON.stringify(schema, null, 2)}`
                 },
                 { role: "user", content: prompt }
             ],
@@ -128,7 +239,7 @@ async function submitAnswers(quizId, userId, userAnswers) {
         console.error("LLM feedback generation error:", error)
         // Fallback: generate basic feedback without AI
         aiFeedback = {
-            summary: `You scored ${score} out of ${quiz.totalQuestions} (${Math.round((score / quiz.totalQuestions) * 100)}%).`,
+            summary: `You scored ${score} out of ${quiz.totalQuestions} (${Math.round((score / quiz.totalQuestions) * 100)}%) for the ${quiz.role || "technical"} role.`,
             strengths: [],
             improvements: [],
             topicBreakdown: []
@@ -150,7 +261,7 @@ async function submitAnswers(quizId, userId, userAnswers) {
  */
 async function getQuizHistory(userId) {
     return Quiz.find({ userId, completedAt: { $ne: null } })
-        .select("resumeTitle difficulty score totalQuestions completedAt createdAt focusTopic")
+        .select("resumeTitle resumeId role difficulty score totalQuestions completedAt createdAt focusTopic")
         .sort({ completedAt: -1 })
         .lean()
 }
@@ -165,6 +276,7 @@ async function getQuiz(quizId, userId) {
 }
 
 export default {
+    resolveResumeRole,
     generateQuiz,
     submitAnswers,
     getQuizHistory,
