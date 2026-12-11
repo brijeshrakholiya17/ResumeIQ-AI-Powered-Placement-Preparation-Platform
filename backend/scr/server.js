@@ -1,4 +1,5 @@
 import express from "express"
+import fs from "fs"
 import path from "path"
 import { fileURLToPath } from "url"
 import cors from "cors"
@@ -44,8 +45,8 @@ app.use("/api/tailoring", tailoringRouter)
 app.use("/api/jobs", jobsRouter)
 app.use("/api/quiz", quizRouter)
 
-if (env.isProd) {
-    const frontendDist = path.resolve(__dirname, "../../frontend/dist");
+const frontendDist = path.resolve(__dirname, "../../frontend/dist");
+if (env.isProd || fs.existsSync(path.join(frontendDist, "index.html"))) {
     app.use(express.static(frontendDist));
     app.use((req, res, next) => {
         if (req.path.startsWith("/api")) return next();
