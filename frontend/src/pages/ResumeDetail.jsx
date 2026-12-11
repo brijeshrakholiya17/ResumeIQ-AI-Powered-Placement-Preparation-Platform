@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Sparkles, ArrowLeft, Loader2, FileText, Download } from "lucide-react";
+import { Sparkles, ArrowLeft, FileText, Download } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -54,9 +54,12 @@ export default function ResumeDetail() {
 
   useEffect(() => {
     let interval;
+    let resetTimer;
     if (analyze.isPending) {
-      setAnalysisProgress(0);
-      setLoadingPhase("Extracting resume layout...");
+      resetTimer = setTimeout(() => {
+        setAnalysisProgress(0);
+        setLoadingPhase("Extracting resume layout...");
+      }, 0);
 
       interval = setInterval(() => {
         setAnalysisProgress((prev) => {
@@ -77,12 +80,19 @@ export default function ResumeDetail() {
         });
       }, 150);
     } else if (analyze.isSuccess) {
-      setAnalysisProgress(100);
-      setLoadingPhase("Analysis complete!");
+      resetTimer = setTimeout(() => {
+        setAnalysisProgress(100);
+        setLoadingPhase("Analysis complete!");
+      }, 0);
     } else {
-      setAnalysisProgress(0);
+      resetTimer = setTimeout(() => {
+        setAnalysisProgress(0);
+      }, 0);
     }
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(resetTimer);
+      clearInterval(interval);
+    };
   }, [analyze.isPending, analyze.isSuccess]);
 
   async function runAnalyze() {

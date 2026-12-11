@@ -1,6 +1,5 @@
 import { z } from "zod"
 import llm from "../lib/llm.js"
-import { zodToJsonSchema } from "zod-to-json-schema"
 import env from "../config/env.js"
 import Quiz from "../models/Quiz.js"
 import Resume from "../models/Resume.js"
@@ -9,6 +8,7 @@ import Analysis from "../models/Analysis.js"
 import analysisService from "./analysis.service.js"
 import ApiError from "../utils/ApiError.js"
 import { retryLlm } from "../utils/retryLlm.js"
+import { parseLlmJson } from "../utils/parseLlmJson.js"
 import {
     quizGenerationSchema,
     quizFeedbackSchema,
@@ -144,7 +144,7 @@ async function generateQuiz(resumeId, userId, difficulty = "normal", focusTopic 
     // Call LLM to generate role-based quiz questions
     let questions
     try {
-        const schema = zodToJsonSchema(quizGenerationSchema, { name: "QuizGeneration" })
+        const schema = z.toJSONSchema(quizGenerationSchema)
         const prompt = getQuizGenerationPrompt(version.rawText, targetRole, difficulty, QUESTION_COUNT, focusTopic)
 
         const response = await retryLlm(() => llm.chat.completions.create({
@@ -159,8 +159,7 @@ async function generateQuiz(resumeId, userId, difficulty = "normal", focusTopic 
             response_format: { type: "json_object" }
         }))
 
-        const parsed = JSON.parse(response.choices[0].message.content)
-        const validated = quizGenerationSchema.parse(parsed)
+        const validated = parseLlmJson(response.choices[0]?.message?.content, quizGenerationSchema)
         questions = validated.questions
     } catch (error) {
         console.error("LLM quiz generation error:", error)
@@ -210,7 +209,7 @@ async function submitAnswers(quizId, userId, userAnswers) {
     // Generate AI feedback
     let aiFeedback = null
     try {
-        const schema = zodToJsonSchema(quizFeedbackSchema, { name: "QuizFeedback" })
+        const schema = z.toJSONSchema(quizFeedbackSchema)
         const prompt = getQuizFeedbackPrompt(
             version?.rawText || "",
             quiz.role || "Software Engineer",
@@ -233,8 +232,7 @@ async function submitAnswers(quizId, userId, userAnswers) {
             response_format: { type: "json_object" }
         }))
 
-        const parsed = JSON.parse(response.choices[0].message.content)
-        aiFeedback = quizFeedbackSchema.parse(parsed)
+        aiFeedback = parseLlmJson(response.choices[0]?.message?.content, quizFeedbackSchema)
     } catch (error) {
         console.error("LLM feedback generation error:", error)
         // Fallback: generate basic feedback without AI

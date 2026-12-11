@@ -1,12 +1,12 @@
 import { z } from "zod"
 import llm from "../lib/llm.js"
-import { zodToJsonSchema } from "zod-to-json-schema"
 import env from "../config/env.js"
 import Tailoring from "../models/Tailoring.js"
 import Resume from "../models/Resume.js"
 import ResumeVersion from "../models/ResumeVersion.js"
 import ApiError from "../utils/ApiError.js"
 import { retryLlm } from "../utils/retryLlm.js"
+import { parseLlmJson } from "../utils/parseLlmJson.js"
 import {
     tailoringSchema,
     getTailoringPrompt
@@ -36,7 +36,7 @@ async function tailorResume(versionId, userId, { jobDescription, jobTitle, compa
     // Call LLM with structured output
     let result
     try {
-        const schema = zodToJsonSchema(tailoringSchema, { name: "ResumeTailoring" })
+        const schema = z.toJSONSchema(tailoringSchema)
         const prompt = getTailoringPrompt(version.rawText, jobDescription)
 
         const response = await retryLlm(() => llm.chat.completions.create({
@@ -55,9 +55,8 @@ async function tailorResume(versionId, userId, { jobDescription, jobTitle, compa
             response_format: { type: "json_object" }
         }))
 
-        const parsed = JSON.parse(response.choices[0].message.content)
         result = {
-            data: tailoringSchema.parse(parsed),
+            data: parseLlmJson(response.choices[0]?.message?.content, tailoringSchema),
             promptTokens: response.usage?.prompt_tokens || 0,
             responseTokens: response.usage?.completion_tokens || 0
         }

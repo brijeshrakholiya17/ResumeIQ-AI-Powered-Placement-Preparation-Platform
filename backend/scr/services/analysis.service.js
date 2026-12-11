@@ -1,12 +1,12 @@
 import { z } from "zod"
 import llm from "../lib/llm.js"
-import { zodToJsonSchema } from "zod-to-json-schema"
 import env from "../config/env.js"
 import Analysis from "../models/Analysis.js"
 import Resume from "../models/Resume.js"
 import ResumeVersion from "../models/ResumeVersion.js"
 import ApiError from "../utils/ApiError.js"
 import { retryLlm } from "../utils/retryLlm.js"
+import { parseLlmJson } from "../utils/parseLlmJson.js"
 import {
     analysisSchema,
     getAnalysisPrompt
@@ -36,7 +36,7 @@ async function analyzeResume(versionId, userId, targetRole) {
     // Call LLM with structured output
     let result
     try {
-        const schema = zodToJsonSchema(analysisSchema, { name: "ResumeAnalysis" })
+        const schema = z.toJSONSchema(analysisSchema)
         const prompt = getAnalysisPrompt(version.rawText, targetRole)
 
         const response = await retryLlm(() => llm.chat.completions.create({
@@ -55,9 +55,8 @@ async function analyzeResume(versionId, userId, targetRole) {
             response_format: { type: "json_object" }
         }))
 
-        const parsed = JSON.parse(response.choices[0].message.content)
         result = {
-            data: analysisSchema.parse(parsed),
+            data: parseLlmJson(response.choices[0]?.message?.content, analysisSchema),
             promptTokens: response.usage?.prompt_tokens || 0,
             responseTokens: response.usage?.completion_tokens || 0
         }

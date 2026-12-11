@@ -1,6 +1,5 @@
-import { useState } from "react";
 import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
-import { Download, Loader2, Sparkles, Eye, FileText } from "lucide-react";
+import { Download, Loader2, Sparkles } from "lucide-react";
 import { TailoredResumeDocument } from "@/components/export/TailoredResumeDocument";
 import { ResumeTemplateSelector } from "@/components/export/ResumeTemplateSelector";
 import { DEFAULT_TEMPLATE_ID, getResumeTemplate } from "@/components/export/resumeTemplateRegistry";
@@ -16,8 +15,6 @@ import { Button } from "@/components/ui/Button";
  * one-click PDF downloading in the selected template.
  */
 export function TailoredResumePreview({
-  user,
-  version,
   tailoring,
   pdfDocProps,
   pdfFileName,

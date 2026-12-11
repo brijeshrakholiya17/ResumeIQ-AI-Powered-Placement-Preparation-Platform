@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -36,8 +36,8 @@ export function UIProvider({ children }) {
     }
   }, []);
 
-  const toast = useCallback(
-    ({ title, description, variant = "info", duration = 4200 } = {}) => {
+  const toast = useMemo(() => {
+    const fn = ({ title, description, variant = "info", duration = 4200 } = {}) => {
       const id = nextId();
       setToasts((prev) => [...prev, { id, title, description, variant }]);
       if (duration > 0) {
@@ -45,22 +45,21 @@ export function UIProvider({ children }) {
         timers.current.set(id, timer);
       }
       return id;
-    },
-    [dismiss]
-  );
-
-  // Convenience helpers
-  toast.success = (title, description, opts) =>
-    toast({ title, description, variant: "success", ...opts });
-  toast.error = (title, description, opts) =>
-    toast({ title, description, variant: "error", ...opts });
-  toast.info = (title, description, opts) =>
-    toast({ title, description, variant: "info", ...opts });
+    };
+    fn.success = (title, description, opts) =>
+      fn({ title, description, variant: "success", ...opts });
+    fn.error = (title, description, opts) =>
+      fn({ title, description, variant: "error", ...opts });
+    fn.info = (title, description, opts) =>
+      fn({ title, description, variant: "info", ...opts });
+    return fn;
+  }, [dismiss]);
 
   useEffect(() => {
+    const activeTimers = timers.current;
     return () => {
-      timers.current.forEach((t) => clearTimeout(t));
-      timers.current.clear();
+      activeTimers.forEach((t) => clearTimeout(t));
+      activeTimers.clear();
     };
   }, []);
 

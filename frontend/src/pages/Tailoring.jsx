@@ -111,9 +111,12 @@ export default function Tailoring() {
 
   useEffect(() => {
     let interval;
+    let resetTimer;
     if (tailorMutation.isPending) {
-      setTailoringProgress(0);
-      setLoadingPhase("Analyzing Job Description...");
+      resetTimer = setTimeout(() => {
+        setTailoringProgress(0);
+        setLoadingPhase("Analyzing Job Description...");
+      }, 0);
 
       interval = setInterval(() => {
         setTailoringProgress((prev) => {
@@ -134,12 +137,19 @@ export default function Tailoring() {
         });
       }, 150);
     } else if (tailorMutation.isSuccess) {
-      setTailoringProgress(100);
-      setLoadingPhase("Tailoring complete!");
+      resetTimer = setTimeout(() => {
+        setTailoringProgress(100);
+        setLoadingPhase("Tailoring complete!");
+      }, 0);
     } else {
-      setTailoringProgress(0);
+      resetTimer = setTimeout(() => {
+        setTailoringProgress(0);
+      }, 0);
     }
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(resetTimer);
+      clearInterval(interval);
+    };
   }, [tailorMutation.isPending, tailorMutation.isSuccess]);
 
   // ─── Handlers ───

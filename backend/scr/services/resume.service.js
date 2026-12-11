@@ -1,12 +1,12 @@
 import { PDFParse } from "pdf-parse"
 import { z } from "zod"
 import llm from "../lib/llm.js"
-import { zodToJsonSchema } from "zod-to-json-schema"
 import env from "../config/env.js"
 import Resume from "../models/Resume.js"
 import ResumeVersion from "../models/ResumeVersion.js"
 import ApiError from "../utils/ApiError.js"
 import { retryLlm } from "../utils/retryLlm.js"
+import { parseLlmJson } from "../utils/parseLlmJson.js"
 import {
     resumeParserSchema,
     getResumeParserPrompt
@@ -51,7 +51,10 @@ async function extractText(pdfBuffer) {
  */
 async function parseWithGemini(rawText) {
     try {
-        const schema = zodToJsonSchema(resumeParserSchema, { name: "ResumeParser" })
+        if (!env.llmApiKey) {
+            throw new Error("LLM_API_KEY is not configured")
+        }
+        const schema = z.toJSONSchema(resumeParserSchema)
         const prompt = getResumeParserPrompt(rawText)
 
         const response = await retryLlm(() => llm.chat.completions.create({
@@ -69,10 +72,9 @@ async function parseWithGemini(rawText) {
             response_format: { type: "json_object" }
         }))
 
-        const parsed = JSON.parse(response.choices[0].message.content)
-        return resumeParserSchema.parse(parsed)
+        return parseLlmJson(response.choices[0]?.message?.content, resumeParserSchema)
     } catch (error) {
-        console.error("LLM parsing error:", error)
+        console.error("LLM parsing error:", error?.message || error)
         throw ApiError.internal("AI failed to parse the resume. Please try again.")
     }
 }

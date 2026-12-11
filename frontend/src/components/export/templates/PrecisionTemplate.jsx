@@ -153,7 +153,7 @@ export const PrecisionTemplate = ({ data, version, user, title, customOptions })
         groups.Other.push(skill);
       }
     });
-    return Object.entries(groups).filter(([_, arr]) => arr.length > 0);
+    return Object.entries(groups).filter(([, arr]) => arr.length > 0);
   };
 
   const categorizedSkills = groupSkills(skills);
