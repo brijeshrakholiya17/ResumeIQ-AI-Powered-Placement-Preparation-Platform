@@ -10,6 +10,12 @@ export const getJobs = asyncHandler(async (req, res) => {
     const role = req.query.role ? String(req.query.role).trim() : null
     const country = req.query.country ? String(req.query.country).trim() : "india"
     const refresh = req.query.refresh === "true" || req.query.refresh === "1"
+    const search = req.query.search ? String(req.query.search).trim() : ""
+    const workMode = req.query.workMode ? String(req.query.workMode).trim() : "all"
+    const employmentType = req.query.employmentType ? String(req.query.employmentType).split(",").map((s) => s.trim()).filter(Boolean) : []
+    const experienceLevel = req.query.experienceLevel ? String(req.query.experienceLevel).split(",").map((s) => s.trim()).filter(Boolean) : []
+    const minScore = req.query.minScore ? parseInt(req.query.minScore) || 0 : 0
+    const source = req.query.source ? String(req.query.source).split(",").map((s) => s.trim()).filter(Boolean) : []
 
     const result = await jobsService.getJobsForResume(
         req.params.resumeId,
@@ -17,7 +23,15 @@ export const getJobs = asyncHandler(async (req, res) => {
         page,
         role,
         country,
-        refresh
+        refresh,
+        {
+            search,
+            workMode,
+            employmentType,
+            experienceLevel,
+            minScore,
+            source,
+        }
     )
 
     res.status(200).json(result)

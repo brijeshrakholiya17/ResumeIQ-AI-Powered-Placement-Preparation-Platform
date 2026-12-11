@@ -31,14 +31,11 @@ export default function ResumeDetail() {
 
   const { data, isLoading, error } = useResume(id);
   const resume = data?.resume;
-  const versions = data?.versions || [];
+  const versions = useMemo(() => data?.versions || [], [data?.versions]);
 
-  const [activeVersionId, setActiveVersionId] = useState(null);
-  useEffect(() => {
-    if (!activeVersionId && versions.length) {
-      setActiveVersionId(resume?.currentVersionId?._id || resume?.currentVersionId || versions[versions.length - 1]._id);
-    }
-  }, [versions, resume, activeVersionId]);
+  const [selectedVersionId, setSelectedVersionId] = useState(null);
+  const defaultVersionId = resume?.currentVersionId?._id || resume?.currentVersionId || versions[versions.length - 1]?._id || null;
+  const activeVersionId = selectedVersionId || defaultVersionId;
 
   const activeVersion = useMemo(
     () => versions.find((v) => v._id === activeVersionId),
@@ -52,6 +49,41 @@ export default function ResumeDetail() {
   const applyRewrites = useApplyRewrites(id);
   const [targetRole, setTargetRole] = useState("");
   const [tab, setTab] = useState("score");
+  const [analysisProgress, setAnalysisProgress] = useState(0);
+  const [loadingPhase, setLoadingPhase] = useState("Initializing...");
+
+  useEffect(() => {
+    let interval;
+    if (analyze.isPending) {
+      setAnalysisProgress(0);
+      setLoadingPhase("Extracting resume layout...");
+
+      interval = setInterval(() => {
+        setAnalysisProgress((prev) => {
+          if (prev < 30) {
+            setLoadingPhase("Applying strict ATS rubric...");
+            return prev + 1.5;
+          } else if (prev < 65) {
+            setLoadingPhase("Calculating section scores...");
+            return prev + 0.8;
+          } else if (prev < 90) {
+            setLoadingPhase("Generating bullet rewrites...");
+            return prev + 0.4;
+          } else if (prev < 98) {
+            setLoadingPhase("Finalizing report...");
+            return prev + 0.1;
+          }
+          return prev;
+        });
+      }, 150);
+    } else if (analyze.isSuccess) {
+      setAnalysisProgress(100);
+      setLoadingPhase("Analysis complete!");
+    } else {
+      setAnalysisProgress(0);
+    }
+    return () => clearInterval(interval);
+  }, [analyze.isPending, analyze.isSuccess]);
 
   async function runAnalyze() {
     try {
@@ -73,7 +105,7 @@ export default function ResumeDetail() {
       });
       if (res?.version?._id) {
         const newVersionId = res.version._id;
-        setActiveVersionId(newVersionId);
+        setSelectedVersionId(newVersionId);
         setTab("score");
         // Auto-analyze the new version with the same target role so the user
         // immediately sees whether their rewrites moved the score.
@@ -151,7 +183,7 @@ export default function ResumeDetail() {
             <VersionSwitcher
               versions={versions}
               activeId={activeVersionId}
-              onChange={setActiveVersionId}
+              onChange={setSelectedVersionId}
             />
           </div>
           <div className="flex items-center gap-3 flex-1 min-w-[280px] max-w-[520px]">
@@ -159,26 +191,39 @@ export default function ResumeDetail() {
               placeholder="Target role (optional, e.g. Senior Frontend Engineer)"
               value={targetRole}
               onChange={(e) => setTargetRole(e.target.value)}
+              disabled={analyze.isPending}
             />
-            <Button
-              variant="accent"
-              size="lg"
-              onClick={runAnalyze}
-              disabled={analyze.isPending || !activeVersionId}
-              className="shrink-0"
-            >
-              {analyze.isPending ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" /> Analyzing…
-                </>
-              ) : (
-                <>
-                  <Sparkles size={14} /> Analyze
-                </>
-              )}
-            </Button>
+            {analyze.isPending ? (
+              <div className="flex-1 bg-[var(--surface-2)] rounded-xl h-10 overflow-hidden relative border border-[var(--border)] min-w-[220px]">
+                <div
+                  className="bg-gradient-to-r from-[var(--accent)] to-[var(--accent-strong)] h-full transition-all duration-150 ease-linear"
+                  style={{ width: `${Math.round(analysisProgress)}%` }}
+                />
+                <div className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-[var(--ink)] drop-shadow-sm px-2 truncate">
+                  {Math.round(analysisProgress)}% — {loadingPhase}
+                </div>
+              </div>
+            ) : (
+              <Button
+                variant="accent"
+                size="lg"
+                onClick={runAnalyze}
+                disabled={!activeVersionId}
+                className="shrink-0"
+              >
+                <Sparkles size={14} /> Analyze
+              </Button>
+            )}
           </div>
         </div>
+        {analyze.isPending && (
+          <div className="w-full mt-4 bg-[var(--surface-2)] rounded-full h-3 overflow-hidden relative border border-[var(--border)]">
+            <div
+              className="bg-gradient-to-r from-[var(--accent)] to-[var(--accent-strong)] h-full transition-all duration-150 ease-linear"
+              style={{ width: `${Math.round(analysisProgress)}%` }}
+            />
+          </div>
+        )}
         {analyze.error && (
           <div className="mt-4 text-xs text-[var(--danger)] bg-[#F8E3E0] rounded-xl px-3 py-2">
             {analyze.error.message}

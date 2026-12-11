@@ -9,14 +9,17 @@ export const apiClient = axios.create({
 apiClient.interceptors.response.use(
     (res) => res.data,
     (err) => {
-        const message =
+        const errorMessage =
+            err.response?.data?.message ||
             err.response?.data?.error?.message ||
+            (typeof err.response?.data?.error === "string" ? err.response?.data?.error : null) ||
             err.message ||
             "Request failed";
+
         return Promise.reject({
             status: err.response?.status,
-            message,
-            details: err.response?.data?.error?.details,
+            message: errorMessage,
+            details: err.response?.data?.error?.details || err.response?.data?.details,
             original: err,
         });
     }

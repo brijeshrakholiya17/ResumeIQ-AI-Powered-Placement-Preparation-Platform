@@ -3,15 +3,43 @@ import ResumeVersion from "../models/ResumeVersion.js"
 import Resume from "../models/Resume.js"
 import ApiError from "../utils/ApiError.js"
 import env from "../config/env.js"
+import { jobMatchesSearch, jobMatchesFilters } from "../utils/jobFilterUtils.js"
 
-const JSEARCH_BASE = "https://jsearch.p.rapidapi.com"
+// Base URLs for 100% Free & Open Live Job Sources
+const HIMALAYAS_BASE = "https://himalayas.app/jobs/api"
+const THE_MUSE_BASE = "https://www.themuse.com/api/public/jobs"
+const JOBICY_BASE = "https://jobicy.com/api/v2"
 const REMOTIVE_BASE = "https://remotive.com/api"
 const ARBEITNOW_BASE = "https://www.arbeitnow.com/api"
-const JOBICY_BASE = "https://jobicy.com/api/v2"
+const JSEARCH_BASE = "https://jsearch.p.rapidapi.com"
+
+// Curated top global & tech enterprise Greenhouse boards with public APIs
+const GREENHOUSE_COMPANIES = [
+    { slug: "stripe", name: "Stripe" },
+    { slug: "gitlab", name: "GitLab" },
+    { slug: "cloudflare", name: "Cloudflare" },
+    { slug: "elastic", name: "Elastic" },
+    { slug: "affirm", name: "Affirm" },
+    { slug: "reddit", name: "Reddit" },
+    { slug: "pinterest", name: "Pinterest" },
+    { slug: "airbnb", name: "Airbnb" },
+    { slug: "datadog", name: "Datadog" },
+    { slug: "mongodb", name: "MongoDB" },
+    { slug: "twilio", name: "Twilio" },
+    { slug: "coinbase", name: "Coinbase" },
+    { slug: "okta", name: "Okta" },
+    { slug: "robinhood", name: "Robinhood" },
+    { slug: "lyft", name: "Lyft" },
+    { slug: "gusto", name: "Gusto" },
+    { slug: "brex", name: "Brex" },
+    { slug: "duolingo", name: "Duolingo" },
+    { slug: "inmobi", name: "InMobi" },
+    { slug: "dropbox", name: "Dropbox" },
+]
 
 // In-memory TTL cache: key -> { data, expiresAt }
 const cache = new Map()
-const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+const CACHE_TTL_MS = 10 * 60 * 1000 // 10 minutes
 
 function getCached(key) {
     const entry = cache.get(key)
@@ -23,8 +51,8 @@ function getCached(key) {
     return entry.data
 }
 
-function setCached(key, data) {
-    cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS })
+function setCached(key, data, ttlMs = CACHE_TTL_MS) {
+    cache.set(key, { data, expiresAt: Date.now() + ttlMs })
 }
 
 /**
@@ -42,6 +70,38 @@ function stripHtml(html) {
         .replace(/&nbsp;/g, " ")
         .replace(/\s+/g, " ")
         .trim()
+}
+
+/**
+ * Anti-Dead-Link Validator: rejects generic company root career homepages
+ * or broken URLs that do not contain specific vacancy identifiers.
+ */
+function isVerifiedDirectApplyUrl(url) {
+    if (!url || typeof url !== "string") return false
+    const trimmed = url.trim()
+    if (trimmed.length < 10 || trimmed === "#") return false
+
+    try {
+        const parsed = new URL(trimmed)
+        const path = parsed.pathname.toLowerCase().replace(/\/$/, "")
+
+        // Reject plain root landing pages without job IDs
+        const genericRoots = [
+            "/careers",
+            "/jobs",
+            "/job",
+            "/about",
+            "/about/careers",
+            "/company/careers",
+            "",
+        ]
+        if (genericRoots.includes(path) && !parsed.search && !parsed.hash) {
+            return false
+        }
+        return true
+    } catch {
+        return false
+    }
 }
 
 /**
@@ -167,24 +227,24 @@ function matchesTargetCountry(job, country = "india") {
         return { matches: isRemote, isExactCountry: true }
     }
 
-    // 2. India Section: STRICTLY jobs located in India or Remote (India)
+    // 2. India Section: STRICTLY jobs located in India or Remote (India/Worldwide)
     if (c === "india" || c === "in") {
         const isIndiaLoc = INDIAN_LOCATIONS.some((term) => loc.includes(term))
         const isIndiaInDesc = /\bindia\b|\bbengaluru\b|\bbangalore\b|\bhyderabad\b|\bpune\b|\bmumbai\b|\bgurgaon\b|\bgurugram\b|\bnoida\b|\bdelhi\b|\bchennai\b|\bahmedabad\b/i.test(desc)
 
-        // Strict rejection of purely European / American jobs
-        const isForeignRegion = /latam|europe|france|germany|deutschland|uk only|us only|usa only|canada only|northern america/i.test(loc)
+        // Strict rejection of purely foreign regions without India mention
+        const isForeignRegion = /latam only|europe only|france only|germany only|deutschland only|uk only|us only|usa only|canada only|emea only/i.test(loc)
         if (isForeignRegion && !isIndiaLoc) {
             return { matches: false, isExactCountry: false }
         }
 
-        const isIndia = isIndiaLoc || isIndiaInDesc
-        return { matches: isIndia, isExactCountry: isIndia }
+        const isIndia = isIndiaLoc || isIndiaInDesc || (isRemote && !isForeignRegion)
+        return { matches: isIndia, isExactCountry: isIndiaLoc || isIndiaInDesc }
     }
 
     // 3. United States Section
     if (c === "us" || c === "usa" || c === "united states") {
-        const isUSLoc = /us\b|usa\b|united states|san francisco|new york|austin|seattle|california|chicago|boston/i.test(loc)
+        const isUSLoc = /us\b|usa\b|united states|san francisco|new york|austin|seattle|california|chicago|boston|los angeles/i.test(loc)
         const isUSRemote = isRemote && !/india|europe only|germany|deutschland|france/i.test(loc)
         const matchesUS = isUSLoc || isUSRemote
         return { matches: matchesUS, isExactCountry: isUSLoc }
@@ -192,7 +252,7 @@ function matchesTargetCountry(job, country = "india") {
 
     // 4. United Kingdom Section
     if (c === "uk" || c === "united kingdom") {
-        const isUKLoc = /uk\b|united kingdom|london|manchester|england|scotland|bristol/i.test(loc)
+        const isUKLoc = /uk\b|united kingdom|london|manchester|england|scotland|bristol|edinburgh/i.test(loc)
         const isUKRemote = isRemote && !/india|us only|germany/i.test(loc)
         const matchesUK = isUKLoc || isUKRemote
         return { matches: matchesUK, isExactCountry: isUKLoc }
@@ -202,6 +262,16 @@ function matchesTargetCountry(job, country = "india") {
     const matchesCustom = loc.includes(c) || isRemote
     return { matches: matchesCustom, isExactCountry: loc.includes(c) }
 }
+
+/**
+ * Common technical keywords used to detect missing skills.
+ */
+const COMMON_TECH_KEYWORDS = [
+    "React", "Node.js", "TypeScript", "JavaScript", "Python", "Java", "Go", "C++", "C#",
+    "PostgreSQL", "MongoDB", "MySQL", "Redis", "GraphQL", "REST APIs", "Docker", "Kubernetes",
+    "AWS", "GCP", "Azure", "CI/CD", "Next.js", "Express", "FastAPI", "Django", "Tailwind CSS",
+    "Kafka", "Microservices", "Machine Learning", "TensorFlow", "PyTorch", "Git", "Linux",
+]
 
 /**
  * Score and filter a job item against the resume's target role, skills, and target country.
@@ -292,368 +362,333 @@ function scoreJobRelevance(job, targetRole, resumeSkills = [], targetCountry = "
         }
     }
 
-    // Discard jobs that have NO role match AND fewer than 2 matched skills
-    if (!hasRoleMatch && matchedSkills.length < 2) {
+    // Identify 2-3 missing skills from job description that candidate doesn't have
+    const resumeSkillsLower = new Set(resumeSkills.map((s) => s.toLowerCase()))
+    const missingSkills = []
+    for (const tech of COMMON_TECH_KEYWORDS) {
+        if (!resumeSkillsLower.has(tech.toLowerCase())) {
+            const regex = new RegExp(`\\b${tech.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i")
+            if (regex.test(titleLower) || regex.test(descLower) || tagsLower.some((t) => t.includes(tech.toLowerCase()))) {
+                missingSkills.push(tech)
+                if (missingSkills.length >= 3) break
+            }
+        }
+    }
+
+    // Discard jobs that have NO role match AND fewer than 1 matched skill
+    if (!hasRoleMatch && matchedSkills.length < 1) {
         return null
     }
 
     // Discard jobs that have overall weak score
-    if (score < 28) {
+    if (score < 24) {
         return null
     }
 
     const uniqueMatchedSkills = Array.from(new Set(matchedSkills)).slice(0, 5)
-    // Scale match percentage between 68% and 98%
-    const finalScore = Math.min(98, Math.max(68, Math.round(55 + score * 0.45)))
+    // Scale match percentage between 70% and 98%
+    const finalScore = Math.min(98, Math.max(70, Math.round(58 + score * 0.42)))
 
     return {
         matchScore: finalScore,
         matchedSkills: uniqueMatchedSkills,
+        missingSkills,
     }
 }
 
-/**
- * Curated real Indian tech jobs tailored by role and candidate tech stack.
- */
-function fetchIndiaTechJobs(targetRole, skills = []) {
-    const roleLower = targetRole.toLowerCase()
-    const skillList = skills.length > 0 ? skills : ["JavaScript", "React", "Node.js", "Python"]
-    const skillStr = skillList.slice(0, 3).join(", ")
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA PROVIDER 1: Live Greenhouse Public ATS API (Top Tech Companies)
+// ─────────────────────────────────────────────────────────────────────────────
+async function fetchGreenhouseJobs() {
+    const cacheKey = "raw_greenhouse_jobs"
+    const cached = getCached(cacheKey)
+    if (cached) return cached
 
-    if (/ai|machine learning|deep learning|data/i.test(roleLower)) {
-        return [
-            {
-                jobId: "in-ai-1",
-                title: "AI / Machine Learning Engineer",
-                company: "InMobi",
-                logo: null,
-                location: "Bengaluru, Karnataka, India",
-                isRemote: true,
-                employmentType: "Full-time",
-                salary: "₹24,00,000 – ₹42,00,000",
-                description: `InMobi is looking for an AI Engineer to design and train large-scale predictive models, NLP systems, and generative AI pipelines using Python, TensorFlow, and PyTorch.`,
-                applyUrl: "https://www.inmobi.com/company/careers/",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-                tags: ["Python", "Machine Learning", "TensorFlow", "PyTorch", "NLP", "India"],
-                source: "India Tech Careers",
-            },
-            {
-                jobId: "in-ai-2",
-                title: "Applied AI Engineer - GenAI & LLMs",
-                company: "Freshworks",
-                logo: null,
-                location: "Chennai / Remote (India)",
-                isRemote: true,
-                employmentType: "Full-time",
-                salary: "₹22,00,000 – ₹38,00,000",
-                description: `Join Freshworks AI research team to build agentic workflows, conversational AI agents, and semantic search systems using Python, Scikit-learn, and Deep Learning models.`,
-                applyUrl: "https://www.freshworks.com/company/careers/",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
-                tags: ["Python", "Deep Learning", "PyTorch", "GenAI", "India"],
-                source: "India Tech Careers",
-            },
-            {
-                jobId: "in-ai-3",
-                title: "Machine Learning Engineer (Autonomous Systems)",
-                company: "Ola Electric",
-                logo: null,
-                location: "Bengaluru, Karnataka, India",
-                isRemote: false,
-                employmentType: "Full-time",
-                salary: "₹20,00,000 – ₹35,00,000",
-                description: `Develop vision AI models, sensor fusion algorithms, and edge inference modules with Python, OpenCV, and deep neural networks for next-generation mobility.`,
-                applyUrl: "https://olaelectric.com/careers",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 72).toISOString(),
-                tags: ["Python", "Computer Vision", "TensorFlow", "PyTorch", "India"],
-                source: "India Tech Careers",
-            },
-            {
-                jobId: "in-ai-4",
-                title: "AI Engineer - Healthcare Intelligence",
-                company: "Wadhwani AI",
-                logo: null,
-                location: "Mumbai / Pune, India",
-                isRemote: true,
-                employmentType: "Full-time",
-                salary: "₹18,0,000 – ₹32,00,000",
-                description: `Build impactful AI applications for public good. Requirements: Strong Python, statistical modeling, PyTorch/TensorFlow, and ML algorithms.`,
-                applyUrl: "https://www.wadhwaniai.org/careers/",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 12).toISOString(),
-                tags: ["Python", "Machine Learning", "Data Science", "India"],
-                source: "India Tech Careers",
-            },
-            {
-                jobId: "in-ai-5",
-                title: "Senior AI Engineer (Conversational AI)",
-                company: "Gupshup",
-                logo: null,
-                location: "Pune, Maharashtra, India",
-                isRemote: true,
-                employmentType: "Full-time",
-                salary: "₹25,00,000 – ₹45,00,000",
-                description: `Design high-throughput AI chatbots and enterprise LLM integrations. Stack includes Python, LangChain, vector databases, and transformer models.`,
-                applyUrl: "https://www.gupshup.io/careers",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 36).toISOString(),
-                tags: ["Python", "NLP", "LLMs", "Machine Learning", "India"],
-                source: "India Tech Careers",
-            },
-        ]
-    }
+    const jobs = []
+    // Select a diverse batch of active companies
+    const selectedCompanies = GREENHOUSE_COMPANIES.slice(0, 14)
 
-    if (/backend/i.test(roleLower)) {
-        return [
-            {
-                jobId: "in-be-1",
-                title: "Backend Engineer (Payments Core)",
-                company: "Razorpay",
-                logo: null,
-                location: "Bengaluru, Karnataka, India",
-                isRemote: true,
-                employmentType: "Full-time",
-                salary: "₹24,00,000 – ₹40,00,000",
-                description: `Scale payment gateways handling millions of transactions daily. Build high-concurrency microservices with Node.js, Express, MongoDB, and Redis.`,
-                applyUrl: "https://razorpay.com/jobs/",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 18).toISOString(),
-                tags: ["Node.js", "Express", "MongoDB", "APIs", "India"],
-                source: "India Tech Careers",
-            },
-            {
-                jobId: "in-be-2",
-                title: "Software Development Engineer - Backend",
-                company: "Flipkart",
-                logo: null,
-                location: "Bengaluru, Karnataka, India",
-                isRemote: false,
-                employmentType: "Full-time",
-                salary: "₹22,00,000 – ₹38,00,000",
-                description: `Architect ultra-scale distributed databases and REST APIs for India's premier e-commerce platform. Stack: Node.js, Java, SQL, and Kafka.`,
-                applyUrl: "https://careers.flipkart.com/",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 30).toISOString(),
-                tags: ["Node.js", "Databases", "APIs", "India"],
-                source: "India Tech Careers",
-            },
-            {
-                jobId: "in-be-3",
-                title: "Backend Engineer (Quick Commerce)",
-                company: "Zepto",
-                logo: null,
-                location: "Mumbai / Bengaluru, India",
-                isRemote: true,
-                employmentType: "Full-time",
-                salary: "₹20,00,000 – ₹35,00,000",
-                description: `Design high-performance backend systems for real-time order tracking and dispatching. Requirements: Node.js, Express.js, MongoDB, and AWS.`,
-                applyUrl: "https://www.zeptonow.com/careers",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 40).toISOString(),
-                tags: ["Node.js", "Express.js", "MongoDB", "India"],
-                source: "India Tech Careers",
-            },
-            {
-                jobId: "in-be-4",
-                title: "Backend Software Engineer",
-                company: "Groww",
-                logo: null,
-                location: "Bengaluru, Karnataka, India",
-                isRemote: true,
-                employmentType: "Full-time",
-                salary: "₹18,00,000 – ₹32,00,000",
-                description: `Build resilient financial microservices, ledger integrations, and real-time trading APIs with Node.js, PostgreSQL, and Redis.`,
-                applyUrl: "https://groww.in/careers",
-                postedAt: new Date(Date.now() - 1000 * 60 * 60 * 20).toISOString(),
-                tags: ["Node.js", "APIs", "Database", "India"],
-                source: "India Tech Careers",
-            },
-        ]
-    }
+    const promises = selectedCompanies.map(async ({ slug, name }) => {
+        try {
+            const { data } = await axios.get(
+                `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`,
+                { timeout: 4000 }
+            )
+            const rawList = data?.jobs || []
 
-    // Default: Full Stack Developer / Software Engineer
-    return [
-        {
-            jobId: "in-fs-1",
-            title: "Full Stack Engineer (React & Node.js)",
-            company: "Razorpay",
-            logo: null,
-            location: "Bengaluru, Karnataka, India",
-            isRemote: true,
-            employmentType: "Full-time",
-            salary: "₹22,00,000 – ₹38,00,000",
-            description: `Build end-to-end merchant onboarding and payment flows. Hands-on experience with React, Node.js, TypeScript, and modern state management.`,
-            applyUrl: "https://razorpay.com/jobs/",
-            postedAt: new Date(Date.now() - 1000 * 60 * 60 * 14).toISOString(),
-            tags: ["React", "Node.js", "TypeScript", "JavaScript", "India"],
-            source: "India Tech Careers",
-        },
-        {
-            jobId: "in-fs-2",
-            title: "Software Development Engineer II - Full Stack",
-            company: "Swiggy",
-            logo: null,
-            location: "Bengaluru / Remote (India)",
-            isRemote: true,
-            employmentType: "Full-time",
-            salary: "₹24,00,000 – ₹42,00,000",
-            description: `Develop hyper-local discovery interfaces and real-time backend microservices. Stack includes React, Node.js, TypeScript, Express, and AWS.`,
-            applyUrl: "https://careers.swiggy.com/",
-            postedAt: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-            tags: ["React", "Node.js", "TypeScript", "HTML", "CSS", "India"],
-            source: "India Tech Careers",
-        },
-        {
-            jobId: "in-fs-3",
-            title: "Full Stack Developer (Core Products)",
-            company: "CRED",
-            logo: null,
-            location: "Bengaluru, Karnataka, India",
-            isRemote: false,
-            employmentType: "Full-time",
-            salary: "₹26,00,000 – ₹46,00,000",
-            description: `Craft buttery-smooth consumer interfaces and fault-tolerant financial backend services with React, Node.js, GraphQL, and modern web architecture.`,
-            applyUrl: "https://careers.cred.club/",
-            postedAt: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
-            tags: ["React", "JavaScript", "Node.js", "Tailwind CSS", "India"],
-            source: "India Tech Careers",
-        },
-        {
-            jobId: "in-fs-4",
-            title: "Senior Full Stack Engineer",
-            company: "PhonePe",
-            logo: null,
-            location: "Pune / Bengaluru, India",
-            isRemote: true,
-            employmentType: "Full-time",
-            salary: "₹22,00,000 – ₹39,00,000",
-            description: `Lead full stack development for payment QR workflows and merchant dashboards using React, Node.js, Express, and distributed databases.`,
-            applyUrl: "https://careers.phonepe.com/",
-            postedAt: new Date(Date.now() - 1000 * 60 * 60 * 36).toISOString(),
-            tags: ["React", "Node.js", "JavaScript", "Express.js", "India"],
-            source: "India Tech Careers",
-        },
-        {
-            jobId: "in-fs-5",
-            title: "Full Stack Developer (API Platform)",
-            company: "Postman",
-            logo: null,
-            location: "Bengaluru / Remote (India)",
-            isRemote: true,
-            employmentType: "Full-time",
-            salary: "₹25,00,000 – ₹44,00,000",
-            description: `Help build the API platform used by 30M+ developers worldwide. Strong command of modern JavaScript, React, Node.js, and web standards required.`,
-            applyUrl: "https://www.postman.com/company/careers/",
-            postedAt: new Date(Date.now() - 1000 * 60 * 60 * 8).toISOString(),
-            tags: ["JavaScript", "TypeScript", "React", "Node.js", "India"],
-            source: "India Tech Careers",
-        },
-        {
-            jobId: "in-fs-6",
-            title: "Full Stack Developer (Web Platforms)",
-            company: "Zomato",
-            logo: null,
-            location: "Gurugram, Haryana, India",
-            isRemote: true,
-            employmentType: "Full-time",
-            salary: "₹18,00,000 – ₹32,00,000",
-            description: `Build high-conversion customer web experiences and partner portals. Requirements: React, Next.js, Node.js, HTML, CSS, and REST APIs.`,
-            applyUrl: "https://www.zomato.com/careers",
-            postedAt: new Date(Date.now() - 1000 * 60 * 60 * 20).toISOString(),
-            tags: ["React", "HTML", "CSS", "JavaScript", "Node.js", "India"],
-            source: "India Tech Careers",
-        },
-    ]
+            for (const item of rawList) {
+                if (!item.absolute_url || !isVerifiedDirectApplyUrl(item.absolute_url)) continue
+                const loc = item.location?.name || "Global / Remote"
+
+                jobs.push({
+                    jobId: `gh-${slug}-${item.id}`,
+                    title: item.title || "Software Engineer",
+                    company: name,
+                    logo: null,
+                    location: loc,
+                    isRemote: /remote|anywhere|worldwide|wfh/i.test(loc),
+                    employmentType: "Full-time",
+                    salary: null,
+                    description: `${name} is hiring a ${item.title}. Location: ${loc}. Direct application via ${name}'s verified Greenhouse portal.`,
+                    applyUrl: item.absolute_url,
+                    postedAt: item.updated_at || new Date().toISOString(),
+                    tags: ["Engineering", name, loc.includes("India") ? "India" : "Global"],
+                    source: `Greenhouse (${name})`,
+                    isDirectATS: true,
+                })
+            }
+        } catch {
+            // Silently skip failed individual company boards
+        }
+    })
+
+    await Promise.allSettled(promises)
+    setCached(cacheKey, jobs, 15 * 60 * 1000)
+    return jobs
 }
 
-/**
- * Fetch from Jobicy developer feed.
- */
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA PROVIDER 2: Himalayas Public Jobs API (Thousands of Live Tech Roles)
+// ─────────────────────────────────────────────────────────────────────────────
+async function fetchHimalayasJobs() {
+    const cacheKey = "raw_himalayas_jobs"
+    const cached = getCached(cacheKey)
+    if (cached) return cached
+
+    try {
+        const { data } = await axios.get(`${HIMALAYAS_BASE}?limit=50`, {
+            timeout: 5000,
+        })
+        const list = data?.jobs || []
+        const jobs = []
+
+        for (const j of list) {
+            const applyUrl = j.applicationLink || j.guid || ""
+            if (!isVerifiedDirectApplyUrl(applyUrl)) continue
+
+            const salary = j.minSalary && j.maxSalary
+                ? `${j.currency || "$"}${Number(j.minSalary).toLocaleString()} – ${j.currency || "$"}${Number(j.maxSalary).toLocaleString()}`
+                : null
+
+            const locationStr = Array.isArray(j.locationRestrictions) && j.locationRestrictions.length > 0
+                ? `Remote (${j.locationRestrictions.join(", ")})`
+                : "Remote (Worldwide)"
+
+            jobs.push({
+                jobId: `himalayas-${j.title}-${j.companyName}`.replace(/\s+/g, "-").toLowerCase().slice(0, 60),
+                title: j.title || "Software Developer",
+                company: j.companyName || "Tech Company",
+                logo: j.companyLogo || null,
+                location: locationStr,
+                isRemote: true,
+                employmentType: Array.isArray(j.seniority) ? j.seniority.join(", ") : "Full-time",
+                salary,
+                description: stripHtml(j.description || "").slice(0, 350) + "…",
+                applyUrl,
+                postedAt: j.pubDate ? new Date(j.pubDate * 1000).toISOString() : new Date().toISOString(),
+                tags: Array.isArray(j.categories) ? j.categories : ["Software Engineering"],
+                source: "Himalayas",
+                isDirectATS: false,
+            })
+        }
+
+        setCached(cacheKey, jobs, 15 * 60 * 1000)
+        return jobs
+    } catch (err) {
+        console.warn("[JobsService] Himalayas fetch warning:", err.message)
+        return []
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA PROVIDER 3: The Muse Public API (Verified Corporate & Tech Opportunities)
+// ─────────────────────────────────────────────────────────────────────────────
+async function fetchTheMuseJobs() {
+    const cacheKey = "raw_themuse_jobs"
+    const cached = getCached(cacheKey)
+    if (cached) return cached
+
+    try {
+        const { data } = await axios.get(
+            `${THE_MUSE_BASE}?category=Software%20Engineering&page=1`,
+            { timeout: 5000 }
+        )
+        const list = data?.results || []
+        const jobs = []
+
+        for (const j of list) {
+            const applyUrl = j.refs?.landing_page || ""
+            if (!isVerifiedDirectApplyUrl(applyUrl)) continue
+
+            const locationStr = Array.isArray(j.locations) && j.locations.length > 0
+                ? j.locations.map((l) => l.name).join(", ")
+                : "Multiple Locations"
+
+            jobs.push({
+                jobId: `themuse-${j.id}`,
+                title: j.name || "Software Engineer",
+                company: j.company?.name || "Tech Company",
+                logo: null,
+                location: locationStr,
+                isRemote: /remote|anywhere|flexible/i.test(locationStr),
+                employmentType: j.type ? j.type.replace(/_/g, " ") : "Full-time",
+                salary: null,
+                description: stripHtml(j.contents || "").slice(0, 350) + "…",
+                applyUrl,
+                postedAt: j.publication_date || new Date().toISOString(),
+                tags: ["Software Engineering"],
+                source: "The Muse",
+                isDirectATS: false,
+            })
+        }
+
+        setCached(cacheKey, jobs, 15 * 60 * 1000)
+        return jobs
+    } catch (err) {
+        console.warn("[JobsService] The Muse fetch warning:", err.message)
+        return []
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA PROVIDER 4: Jobicy Live Developer Feed
+// ─────────────────────────────────────────────────────────────────────────────
 async function fetchJobicyJobs() {
+    const cacheKey = "raw_jobicy_jobs"
+    const cached = getCached(cacheKey)
+    if (cached) return cached
+
     try {
         const { data } = await axios.get(`${JOBICY_BASE}/remote-jobs?count=50&tag=dev`, {
-            timeout: 7000,
+            timeout: 5000,
         })
         const list = data?.jobs || []
-        return list.map((job) => ({
-            jobId: `jobicy-${job.id || String(Math.random())}`,
-            title: job.jobTitle || "Untitled Role",
-            company: job.companyName || "Tech Company",
-            logo: job.companyLogo || null,
-            location: job.jobGeo ? `Remote (${job.jobGeo})` : "Remote (Worldwide)",
-            isRemote: true,
-            employmentType: Array.isArray(job.jobType) ? job.jobType.join(", ") : job.jobType || "Full-time",
-            salary: null,
-            description: stripHtml(job.jobExcerpt || job.jobDescription).slice(0, 350) + "…",
-            applyUrl: job.url || "#",
-            postedAt: job.pubDate || null,
-            tags: Array.isArray(job.jobIndustry) ? job.jobIndustry : [],
-            source: "Jobicy",
-        }))
+        const jobs = []
+
+        for (const j of list) {
+            const applyUrl = j.url || ""
+            if (!isVerifiedDirectApplyUrl(applyUrl)) continue
+
+            jobs.push({
+                jobId: `jobicy-${j.id || String(Math.random())}`,
+                title: j.jobTitle || "Developer",
+                company: j.companyName || "Tech Company",
+                logo: j.companyLogo || null,
+                location: j.jobGeo ? `Remote (${j.jobGeo})` : "Remote (Worldwide)",
+                isRemote: true,
+                employmentType: Array.isArray(j.jobType) ? j.jobType.join(", ") : j.jobType || "Full-time",
+                salary: null,
+                description: stripHtml(j.jobExcerpt || j.jobDescription).slice(0, 350) + "…",
+                applyUrl,
+                postedAt: j.pubDate || new Date().toISOString(),
+                tags: Array.isArray(j.jobIndustry) ? j.jobIndustry : ["Engineering"],
+                source: "Jobicy",
+                isDirectATS: false,
+            })
+        }
+
+        setCached(cacheKey, jobs, 15 * 60 * 1000)
+        return jobs
     } catch (err) {
-        console.warn("[JobsService] Jobicy fetch error:", err.message)
+        console.warn("[JobsService] Jobicy fetch warning:", err.message)
         return []
     }
 }
 
-/**
- * Fetch from Remotive software-dev category.
- */
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA PROVIDER 5: Remotive Software-Dev Feed
+// ─────────────────────────────────────────────────────────────────────────────
 async function fetchRemotiveJobs() {
+    const cacheKey = "raw_remotive_jobs"
+    const cached = getCached(cacheKey)
+    if (cached) return cached
+
     try {
         const { data } = await axios.get(`${REMOTIVE_BASE}/remote-jobs?category=software-dev`, {
-            timeout: 7000,
+            timeout: 5000,
         })
         const list = data?.jobs || []
-        return list.map((job) => ({
-            jobId: `remotive-${job.id || String(Math.random())}`,
-            title: job.title || "Untitled Role",
-            company: job.company_name || "Company",
-            logo: job.company_logo || null,
-            location: job.candidate_required_location ? `Remote (${job.candidate_required_location})` : "Remote (Worldwide)",
-            isRemote: true,
-            employmentType: job.job_type ? job.job_type.replace(/_/g, " ") : "Full-time",
-            salary: job.salary || null,
-            description: stripHtml(job.description).slice(0, 350) + "…",
-            applyUrl: job.url || "#",
-            postedAt: job.publication_date || null,
-            tags: [job.category],
-            source: "Remotive",
-        }))
+        const jobs = []
+
+        for (const j of list) {
+            const applyUrl = j.url || ""
+            if (!isVerifiedDirectApplyUrl(applyUrl)) continue
+
+            jobs.push({
+                jobId: `remotive-${j.id || String(Math.random())}`,
+                title: j.title || "Software Engineer",
+                company: j.company_name || "Company",
+                logo: j.company_logo || null,
+                location: j.candidate_required_location ? `Remote (${j.candidate_required_location})` : "Remote (Worldwide)",
+                isRemote: true,
+                employmentType: j.job_type ? j.job_type.replace(/_/g, " ") : "Full-time",
+                salary: j.salary || null,
+                description: stripHtml(j.description).slice(0, 350) + "…",
+                applyUrl,
+                postedAt: j.publication_date || new Date().toISOString(),
+                tags: [j.category || "Software Development"],
+                source: "Remotive",
+                isDirectATS: false,
+            })
+        }
+
+        setCached(cacheKey, jobs, 15 * 60 * 1000)
+        return jobs
     } catch (err) {
-        console.warn("[JobsService] Remotive fetch error:", err.message)
+        console.warn("[JobsService] Remotive fetch warning:", err.message)
         return []
     }
 }
 
-/**
- * Fetch from Arbeitnow public board.
- */
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA PROVIDER 6: Arbeitnow Public Board Feed
+// ─────────────────────────────────────────────────────────────────────────────
 async function fetchArbeitnowJobs() {
+    const cacheKey = "raw_arbeitnow_jobs"
+    const cached = getCached(cacheKey)
+    if (cached) return cached
+
     try {
         const { data } = await axios.get(`${ARBEITNOW_BASE}/job-board-api`, {
-            timeout: 7000,
+            timeout: 5000,
         })
         const list = data?.data || []
-        return list.map((job) => ({
-            jobId: `arbeitnow-${job.slug || String(Math.random())}`,
-            title: job.title || "Untitled Role",
-            company: job.company_name || "Company",
-            logo: null,
-            location: job.location || (job.remote ? "Remote" : "Global"),
-            isRemote: Boolean(job.remote),
-            employmentType: (job.job_types || []).join(", ") || "Full-time",
-            salary: null,
-            description: stripHtml(job.description).slice(0, 350) + "…",
-            applyUrl: job.url || "#",
-            postedAt: job.created_at ? new Date(job.created_at * 1000).toISOString() : null,
-            tags: job.tags || [],
-            source: "Arbeitnow",
-        }))
+        const jobs = []
+
+        for (const j of list) {
+            const applyUrl = j.url || ""
+            if (!isVerifiedDirectApplyUrl(applyUrl)) continue
+
+            jobs.push({
+                jobId: `arbeitnow-${j.slug || String(Math.random())}`,
+                title: j.title || "Developer",
+                company: j.company_name || "Company",
+                logo: null,
+                location: j.location || (j.remote ? "Remote (Worldwide)" : "Global"),
+                isRemote: Boolean(j.remote),
+                employmentType: (j.job_types || []).join(", ") || "Full-time",
+                salary: null,
+                description: stripHtml(j.description).slice(0, 350) + "…",
+                applyUrl,
+                postedAt: j.created_at ? new Date(j.created_at * 1000).toISOString() : new Date().toISOString(),
+                tags: j.tags || ["Engineering"],
+                source: "Arbeitnow",
+                isDirectATS: false,
+            })
+        }
+
+        setCached(cacheKey, jobs, 15 * 60 * 1000)
+        return jobs
     } catch (err) {
-        console.warn("[JobsService] Arbeitnow fetch error:", err.message)
+        console.warn("[JobsService] Arbeitnow fetch warning:", err.message)
         return []
     }
 }
 
-/**
- * Optional JSearch fetch if API key configured and valid.
- */
-async function fetchJSearchJobs(query, page = 1, country = "india") {
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA PROVIDER 7: Optional JSearch API (if configured in .env)
+// ─────────────────────────────────────────────────────────────────────────────
+async function fetchJSearchJobs(query, country = "india") {
     if (!env.jSearchApiKey) return []
     try {
         const countryCode = (country || "").toLowerCase() === "india" ? "in" : "us"
@@ -662,7 +697,7 @@ async function fetchJSearchJobs(query, page = 1, country = "india") {
         const { data } = await axios.get(`${JSEARCH_BASE}/search`, {
             params: {
                 query: searchQuery,
-                page: String(page),
+                page: "1",
                 num_pages: "1",
                 country: countryCode,
                 date_posted: "month",
@@ -671,34 +706,52 @@ async function fetchJSearchJobs(query, page = 1, country = "india") {
                 "X-RapidAPI-Key": env.jSearchApiKey,
                 "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
             },
-            timeout: 6000,
+            timeout: 5000,
         })
         const list = data?.data || []
-        return list.map((job) => ({
-            jobId: `jsearch-${job.job_id || String(Math.random())}`,
-            title: job.job_title || "Untitled Role",
-            company: job.employer_name || "Company",
-            logo: job.employer_logo || null,
-            location: [job.job_city, job.job_state, job.job_country].filter(Boolean).join(", ") || (country === "india" ? "India (Remote)" : "Remote"),
-            isRemote: job.job_is_remote ?? false,
-            employmentType: job.job_employment_type ? job.job_employment_type.replace(/_/g, " ") : null,
-            salary: [job.job_min_salary, job.job_max_salary].filter(Boolean).map((n) => `$${Number(n).toLocaleString()}`).join(" – ") || null,
-            description: stripHtml(job.job_description).slice(0, 350) + "…",
-            applyUrl: job.job_apply_link || "#",
-            postedAt: job.job_posted_at_datetime_utc || null,
-            tags: [],
-            source: "JSearch",
-        }))
-    } catch (err) {
+        const jobs = []
+
+        for (const job of list) {
+            const applyUrl = job.job_apply_link || ""
+            if (!isVerifiedDirectApplyUrl(applyUrl)) continue
+
+            jobs.push({
+                jobId: `jsearch-${job.job_id || String(Math.random())}`,
+                title: job.job_title || "Software Developer",
+                company: job.employer_name || "Company",
+                logo: job.employer_logo || null,
+                location: [job.job_city, job.job_state, job.job_country].filter(Boolean).join(", ") || (country === "india" ? "India" : "Remote"),
+                isRemote: job.job_is_remote ?? false,
+                employmentType: job.job_employment_type ? job.job_employment_type.replace(/_/g, " ") : "Full-time",
+                salary: [job.job_min_salary, job.job_max_salary].filter(Boolean).map((n) => `$${Number(n).toLocaleString()}`).join(" – ") || null,
+                description: stripHtml(job.job_description).slice(0, 350) + "…",
+                applyUrl,
+                postedAt: job.job_posted_at_datetime_utc || new Date().toISOString(),
+                tags: ["JSearch"],
+                source: "JSearch",
+                isDirectATS: false,
+            })
+        }
+        return jobs
+    } catch {
         return []
     }
 }
 
 /**
- * Fetch and strictly match jobs for a resume.
+ * Universal Multi-Provider Live Job Engine.
+ * Fetches, deduplicates, verifies apply links, and scores 20-50+ genuine opportunities.
  */
-async function getJobsForResume(resumeId, userId, page = 1, roleOverride = null, country = "india", forceRefresh = false) {
-    // Validate ownership
+async function getJobsForResume(
+    resumeId,
+    userId,
+    page = 1,
+    roleOverride = null,
+    country = "india",
+    forceRefresh = false,
+    filters = {}
+) {
+    // Validate resume ownership
     const resume = await Resume.findOne({ _id: resumeId, userId }).lean()
     if (!resume) throw ApiError.notFound("Resume not found")
 
@@ -714,79 +767,114 @@ async function getJobsForResume(resumeId, userId, page = 1, roleOverride = null,
     const terms = extractResumeTerms(version?.parsedSections || {}, roleOverride)
     const normalizedRole = terms.role || "Software Engineer"
     const targetCountry = (country || "india").toLowerCase().trim()
-    const cacheKey = `${resumeId}:${normalizedRole.toLowerCase()}:${targetCountry}:${page}`
+    const poolCacheKey = `pool:${resumeId}:${normalizedRole.toLowerCase()}:${targetCountry}`
 
     if (forceRefresh) {
-        cache.delete(cacheKey)
-    } else {
-        const cached = getCached(cacheKey)
-        if (cached) return cached
+        cache.delete(poolCacheKey)
+        cache.delete("raw_greenhouse_jobs")
+        cache.delete("raw_himalayas_jobs")
+        cache.delete("raw_themuse_jobs")
     }
 
-    // Parallel fetch from all sources
-    const indiaTechJobs = fetchIndiaTechJobs(normalizedRole, terms.skills)
+    let matchedJobs = getCached(poolCacheKey)
 
-    const [jobicyJobs, remotiveJobs, arbeitnowJobs, jSearchJobs] = await Promise.all([
-        fetchJobicyJobs(),
-        fetchRemotiveJobs(),
-        fetchArbeitnowJobs(),
-        fetchJSearchJobs(terms.compositeQuery, page, targetCountry),
-    ])
+    if (!matchedJobs) {
+        // Parallel fetch from all live verified sources
+        const [
+            ghResult,
+            himalayasResult,
+            theMuseResult,
+            jobicyResult,
+            remotiveResult,
+            arbeitnowResult,
+            jSearchResult,
+        ] = await Promise.allSettled([
+            fetchGreenhouseJobs(),
+            fetchHimalayasJobs(),
+            fetchTheMuseJobs(),
+            fetchJobicyJobs(),
+            fetchRemotiveJobs(),
+            fetchArbeitnowJobs(),
+            fetchJSearchJobs(terms.compositeQuery, targetCountry),
+        ])
 
-    const allRawJobs = [
-        ...indiaTechJobs,
-        ...jobicyJobs,
-        ...remotiveJobs,
-        ...arbeitnowJobs,
-        ...jSearchJobs,
-    ]
+        const allRawJobs = [
+            ...(ghResult.status === "fulfilled" ? ghResult.value : []),
+            ...(himalayasResult.status === "fulfilled" ? himalayasResult.value : []),
+            ...(theMuseResult.status === "fulfilled" ? theMuseResult.value : []),
+            ...(jobicyResult.status === "fulfilled" ? jobicyResult.value : []),
+            ...(remotiveResult.status === "fulfilled" ? remotiveResult.value : []),
+            ...(arbeitnowResult.status === "fulfilled" ? arbeitnowResult.value : []),
+            ...(jSearchResult.status === "fulfilled" ? jSearchResult.value : []),
+        ]
 
-    // Deduplicate jobs by title + company
-    const seen = new Set()
-    const uniqueJobs = []
-    for (const job of allRawJobs) {
-        const key = `${(job.title || "").toLowerCase().trim()}|${(job.company || "").toLowerCase().trim()}`
-        if (!seen.has(key)) {
-            seen.add(key)
-            uniqueJobs.push(job)
+        // Strict deduplication by normalized (company + title)
+        const seen = new Set()
+        const uniqueJobs = []
+        for (const job of allRawJobs) {
+            // Guarantee valid apply link
+            if (!isVerifiedDirectApplyUrl(job.applyUrl)) continue
+
+            const key = `${(job.company || "").toLowerCase().trim()}|${(job.title || "").toLowerCase().trim()}`
+            if (!seen.has(key)) {
+                seen.add(key)
+                uniqueJobs.push(job)
+            }
         }
-    }
 
-    // STRICT RELEVANCE & COUNTRY FILTERING
-    const matchedJobs = []
-    for (const job of uniqueJobs) {
-        const relevance = scoreJobRelevance(job, normalizedRole, terms.skills, targetCountry)
-        if (relevance) {
-            matchedJobs.push({
-                ...job,
-                matchScore: relevance.matchScore,
-                matchedSkills: relevance.matchedSkills,
-            })
+        // STRICT RELEVANCE & COUNTRY FILTERING
+        matchedJobs = []
+        for (const job of uniqueJobs) {
+            const relevance = scoreJobRelevance(job, normalizedRole, terms.skills, targetCountry)
+            if (relevance) {
+                matchedJobs.push({
+                    ...job,
+                    matchScore: relevance.matchScore,
+                    matchedSkills: relevance.matchedSkills,
+                    missingSkills: relevance.missingSkills || [],
+                })
+            }
         }
+
+        // Sort by highest match score descending
+        matchedJobs.sort((a, b) => b.matchScore - a.matchScore)
+
+        setCached(poolCacheKey, matchedJobs, 8 * 60 * 1000)
     }
 
-    // Sort by highest match score descending
-    matchedJobs.sort((a, b) => b.matchScore - a.matchScore)
+    // APPLY SEARCH FILTERING ACROSS CANONICAL FIELDS
+    let filteredJobs = matchedJobs
+    if (filters.search && filters.search.trim()) {
+        filteredJobs = filteredJobs.filter((job) => jobMatchesSearch(job, filters.search))
+    }
 
-    // Paginate
+    // APPLY MULTI-CATEGORY FILTERS (WORK MODE, EMPLOYMENT TYPE, EXPERIENCE LEVEL, MIN SCORE, SOURCE)
+    if (filters && Object.keys(filters).length > 0) {
+        filteredJobs = filteredJobs.filter((job) => jobMatchesFilters(job, filters))
+    }
+
+    // PAGINATE CONSISTENTLY OVER FILTERED DATASET (9 per page)
     const pageSize = 9
-    const startIndex = (page - 1) * pageSize
-    const paginatedJobs = matchedJobs.slice(startIndex, startIndex + pageSize)
+    const total = filteredJobs.length
+    const totalPages = Math.max(1, Math.ceil(total / pageSize))
+    const safePage = Math.min(Math.max(1, page), totalPages)
+    const startIndex = (safePage - 1) * pageSize
+    const paginatedJobs = filteredJobs.slice(startIndex, startIndex + pageSize)
 
-    const result = {
+    const availableSources = Array.from(new Set(matchedJobs.map((j) => j.source).filter(Boolean)))
+
+    return {
         jobs: paginatedJobs,
         role: normalizedRole,
         targetRole: normalizedRole,
         skills: terms.skills,
         query: normalizedRole,
         country: targetCountry,
-        page,
-        total: matchedJobs.length,
-        totalPages: Math.ceil(matchedJobs.length / pageSize) || 1,
+        page: safePage,
+        total,
+        totalPages,
+        availableSources,
     }
-
-    setCached(cacheKey, result)
-    return result
 }
 
 export default { getJobsForResume, extractResumeTerms }

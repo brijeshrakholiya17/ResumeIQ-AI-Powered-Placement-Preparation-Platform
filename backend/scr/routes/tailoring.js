@@ -3,6 +3,7 @@ import { tailor, getOne, history, remove } from "../controllers/tailoring.contro
 import protect from "../middleware/auth.js"
 import validate from "../middleware/validate.js"
 import { tailorBodySchema } from "../validators/tailoring.validator.js"
+import { aiLimiter } from "../middleware/rateLimiter.js"
 
 const router = express.Router()
 
@@ -12,7 +13,7 @@ router.use(protect)
 // Must be above /:id to avoid route conflict
 router.get("/resume/:resumeId", history)
 
-router.post("/:versionId", validate(tailorBodySchema), tailor)
+router.post("/:versionId", aiLimiter, validate(tailorBodySchema), tailor)
 router.get("/:id", getOne)
 router.delete("/:id", remove)
 

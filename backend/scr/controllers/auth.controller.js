@@ -44,3 +44,21 @@ export const logout = asyncHandler(async (_req, res) => {
 export const getMe = asyncHandler(async (req, res) => {
     res.status(200).json({ user: req.user })
 })
+
+/**
+ * PUT /api/auth/profile
+ */
+export const updateProfileHandler = asyncHandler(async (req, res) => {
+    const user = await authService.updateProfile(req.user._id, req.body)
+    res.status(200).json({ status: "success", message: "Profile updated successfully", user, data: { user } })
+})
+
+/**
+ * PUT /api/auth/password
+ */
+export const changePasswordHandler = asyncHandler(async (req, res) => {
+    const { currentPassword, newPassword } = req.body
+    const result = await authService.changePassword(req.user._id, currentPassword, newPassword)
+    res.status(200).json({ status: "success", ...result, data: result })
+})
+

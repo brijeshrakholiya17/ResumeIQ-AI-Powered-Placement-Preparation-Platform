@@ -66,10 +66,15 @@ export const resumeParserSchema = z.object({
  * into structured JSON matching the parsedSections schema.
  */
 export function getResumeParserPrompt(rawText) {
-    return `You are an expert resume parser. Extract all information from the following resume text and return it as structured JSON.
+    return `You are a world-class, lossless ATS extraction engine and expert resume parser. Extract all information from the following resume text and return it as structured JSON.
+
+The input text is extracted from a PDF and may suffer from column-mashing, missing spaces, or out-of-order text. You must logically reconstruct the timeline and context.
+
+EXHAUSTIVE EXTRACTION: Do not summarize, truncate, or omit details. Extract EVERY single skill, technology, framework, and keyword mentioned.
 
 Rules:
-- Extract every piece of information available in the resume.
+- Correct obvious PDF spacing artifacts (e.g., if you see 'J a v a S c r i p t', output 'JavaScript').
+- Extract every piece of information available in the resume without omitting anything.
 - If a field is not found, use an empty string "" or empty array [].
 - Use EXACTLY the field names shown in the JSON structure below — do not rename, omit, or add fields.
 - For basics.links, extract LinkedIn, GitHub, portfolio, and any other URLs with descriptive labels (e.g., "LinkedIn", "GitHub", "Portfolio").

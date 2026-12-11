@@ -49,7 +49,18 @@ export function getAnalysisPrompt(rawText, targetRole) {
         ? `\nThe candidate is specifically targeting the role of: "${targetRole}". Focus your ATS evaluation, keyword missing/present analysis, and resume scoring based on this specific role.` 
         : `\nEvaluate this resume as a general Applicant Tracking System and recruiter would for the candidate's inferred field. Identify the candidate's primary job role accurately.`;
 
-    return `You are an expert resume reviewer, senior technical recruiter, and ATS (Applicant Tracking System) specialist. Analyze the following resume and provide a comprehensive evaluation.${targetRoleText}
+    return `You are an elite Fortune 500 ATS screening algorithm, expert resume reviewer, and senior technical recruiter. Analyze the following resume and provide a comprehensive evaluation.${targetRoleText}
+
+Do NOT guess the ATS score. You must calculate it mathematically based on the following strict rubric:
+
+1. Keyword Density & Relevance (0-25 points -> scoreBreakdown.keywords): Deduct points if core industry skills and essential domain technologies are missing.
+2. Impact & Metrics (0-25 points -> scoreBreakdown.impact): Deduct heavily if bullet points lack quantifiable numbers (%, $, metrics, scale, timeframe).
+3. Action Verbs & Clarity (0-25 points -> scoreBreakdown.clarity): Deduct points for weak verbs (e.g., 'helped', 'worked on', 'responsible for') instead of strong verbs (e.g., 'Architected', 'Spearheaded', 'Optimized', 'Engineered') and vague phrasing.
+4. Formatting & Readability (0-25 points -> scoreBreakdown.formatting): Deduct points for overly long bullets, poor structure, missing standard sections, or ATS readability issues.
+
+Calculate the sum of these 4 categories to determine the final atsScore (0-100). The breakdown values (keywords + impact + clarity + formatting) must EXACTLY equal the total atsScore.
+
+Be ruthless. A score above 85 should only be awarded to top-tier, flawlessly quantified resumes.
 
 IMPORTANT: Return a single flat JSON object using EXACTLY the field names below. Do NOT wrap the response in a nested key like "analysis" or "result".
 
@@ -66,16 +77,8 @@ Required JSON structure:
   "summary": ""
 }
 
-## Scoring Rules
-- atsScore: Overall score from 0 to 100.
-- scoreBreakdown: Four categories, each scored 0-25. The sum of all four MUST equal atsScore.
-  - keywords: How well the resume uses relevant industry keywords and technical terms.
-  - formatting: Structure, readability, section organization, and ATS-friendliness.
-  - impact: How effectively achievements and contributions are quantified and demonstrated.
-  - clarity: How clearly and concisely information is presented.
-
 ## Issues
-Identify problems with the resume. Use field names: "title", "severity" (must be "low", "medium", or "high"), "explanation", "fix".
+Identify specific, actionable problems with the resume. Use field names: "title", "severity" (must be "low", "medium", or "high"), "explanation", "fix".
 Focus on: missing quantified metrics, weak action verbs, vague descriptions, formatting inconsistencies, missing sections, ATS compatibility issues.
 
 ## Strengths
@@ -87,7 +90,7 @@ Rewrite at least 3-5 bullets. Focus on the weakest ones first.
 
 ## Keywords
 - keywordsPresent: flat array of keyword strings found in the resume.
-- keywordsMissing: flat array of keyword strings that should be added.
+- keywordsMissing: flat array of keyword strings that should be added for competitive ATS ranking.
 
 ## Summary
 Write a 2-3 sentence overall assessment of the resume quality and top recommendations.

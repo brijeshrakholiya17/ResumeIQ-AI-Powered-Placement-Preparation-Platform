@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Briefcase,
   RefreshCw,
@@ -6,14 +6,10 @@ import {
   ChevronRight,
   FileText,
   Plus,
-  Search,
   Loader2,
   AlertCircle,
-  Sparkles,
   CheckCircle2,
   Target,
-  Globe2,
-  X,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
@@ -21,20 +17,15 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { JobCard } from "@/components/jobs/JobCard";
+import { JobFilters } from "@/components/jobs/JobFilters";
+import { COUNTRIES, INITIAL_FILTERS } from "@/components/jobs/jobConstants";
+import { JobDrawer } from "@/components/jobs/JobDrawer";
 import { UploadDropzone } from "@/components/resume/UploadDropzone";
 import { useResumesList } from "@/hooks/useResumes";
 import { useJobs, jobsKeys } from "@/hooks/useJobs";
 import { jobsApi } from "@/api/jobs";
 import { useToast } from "@/context/UIContext";
 import { useQueryClient } from "@tanstack/react-query";
-
-const COUNTRIES = [
-  { id: "india", label: "India", flag: "🇮🇳" },
-  { id: "remote", label: "Worldwide Remote", flag: "🌐" },
-  { id: "us", label: "United States", flag: "🇺🇸" },
-  { id: "uk", label: "United Kingdom", flag: "🇬🇧" },
-  { id: "all", label: "All Locations", flag: "🌍" },
-];
 
 /**
  * Determine a display role for a resume from its parsed sections.
@@ -67,43 +58,77 @@ function getResumeDisplayRole(resume) {
 }
 
 export default function Jobs() {
-  const [selectedResumeId, setSelectedResumeId] = useState(null);
+  const { data: resumes, isLoading: resumesLoading } = useResumesList();
+
+  const [userSelectedResumeId, setUserSelectedResumeId] = useState(null);
+  const selectedResumeId = userSelectedResumeId || (resumes?.length ? resumes[0]._id : null);
+
   const [selectedCountry, setSelectedCountry] = useState("india");
-  const [customRole, setCustomRole] = useState("");
-  const [activeRoleFilter, setActiveRoleFilter] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [isUploading, setIsUploading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [selectedJobForDrawer, setSelectedJobForDrawer] = useState(null);
 
   const toast = useToast();
   const qc = useQueryClient();
+  const searchDebounceTimer = useRef(null);
 
-  const { data: resumes, isLoading: resumesLoading } = useResumesList();
+  // Debounce search input changes by 300ms to avoid unnecessary API requests while typing
+  useEffect(() => {
+    if (searchDebounceTimer.current) {
+      clearTimeout(searchDebounceTimer.current);
+    }
+    searchDebounceTimer.current = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+
+    return () => {
+      if (searchDebounceTimer.current) {
+        clearTimeout(searchDebounceTimer.current);
+      }
+    };
+  }, [searchInput]);
+
   const { data, isLoading, isFetching, error, isError } = useJobs(
     selectedResumeId,
     page,
-    activeRoleFilter || null,
-    selectedCountry
+    null,
+    selectedCountry,
+    debouncedSearch,
+    filters
   );
 
   const jobs = data?.jobs || [];
   const detectedRole = data?.targetRole || data?.role;
   const matchedSkills = data?.skills || [];
   const totalJobs = data?.total || 0;
+  const availableSources = data?.availableSources || [];
 
-  // Auto-select first resume on load
-  useEffect(() => {
-    if (!selectedResumeId && resumes?.length) {
-      setSelectedResumeId(resumes[0]._id);
-    }
-  }, [resumes, selectedResumeId]);
+  // Count active non-default filters
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (filters.workMode !== "all") count++;
+    if (filters.employmentType.length > 0) count += filters.employmentType.length;
+    if (filters.experienceLevel.length > 0) count += filters.experienceLevel.length;
+    if (filters.minScore > 0) count++;
+    if (filters.source.length > 0) count += filters.source.length;
+    return count;
+  }, [filters]);
 
-  // Reset page and custom filter when selected resume changes
-  useEffect(() => {
+  const hasActiveFiltersOrSearch = activeFilterCount > 0 || debouncedSearch.length > 0;
+
+  function handleResumeSelect(id) {
+    setUserSelectedResumeId(id);
     setPage(1);
-    setCustomRole("");
-    setActiveRoleFilter("");
-  }, [selectedResumeId]);
+    setSearchInput("");
+    setDebouncedSearch("");
+    setFilters(INITIAL_FILTERS);
+  }
 
   // Reset page when country changes
   function handleCountryChange(countryId) {
@@ -119,13 +144,17 @@ export default function Jobs() {
       const fresh = await jobsApi.getForResume(
         selectedResumeId,
         page,
-        activeRoleFilter || null,
+        null,
         selectedCountry,
-        true // forceRefresh
+        true, // forceRefresh
+        {
+          search: debouncedSearch,
+          ...filters,
+        }
       );
 
       qc.setQueryData(
-        jobsKeys.forResume(selectedResumeId, page, activeRoleFilter || null, selectedCountry),
+        jobsKeys.forResume(selectedResumeId, page, null, selectedCountry, debouncedSearch, filters),
         fresh
       );
 
@@ -142,19 +171,77 @@ export default function Jobs() {
   }
 
   function handleUploaded(newResume) {
-    setSelectedResumeId(newResume._id);
+    handleResumeSelect(newResume._id);
     setIsUploading(false);
   }
 
-  function handleRoleSearchSubmit(e) {
+  function handleSearchSubmit(e) {
     e.preventDefault();
-    setActiveRoleFilter(customRole.trim());
+    if (searchDebounceTimer.current) {
+      clearTimeout(searchDebounceTimer.current);
+    }
+    setDebouncedSearch(searchInput.trim());
     setPage(1);
   }
 
-  function handleClearRoleFilter() {
-    setCustomRole("");
-    setActiveRoleFilter("");
+  function handleClearSearch() {
+    setSearchInput("");
+    setDebouncedSearch("");
+    setPage(1);
+  }
+
+  function handleWorkModeChange(mode) {
+    setFilters((prev) => ({ ...prev, workMode: mode }));
+    setPage(1);
+  }
+
+  function handleToggleEmploymentType(type) {
+    setFilters((prev) => {
+      const exists = prev.employmentType.includes(type);
+      const next = exists
+        ? prev.employmentType.filter((t) => t !== type)
+        : [...prev.employmentType, type];
+      return { ...prev, employmentType: next };
+    });
+    setPage(1);
+  }
+
+  function handleToggleExperienceLevel(level) {
+    setFilters((prev) => {
+      const exists = prev.experienceLevel.includes(level);
+      const next = exists
+        ? prev.experienceLevel.filter((l) => l !== level)
+        : [...prev.experienceLevel, level];
+      return { ...prev, experienceLevel: next };
+    });
+    setPage(1);
+  }
+
+  function handleMinScoreChange(score) {
+    setFilters((prev) => ({ ...prev, minScore: prev.minScore === score ? 0 : score }));
+    setPage(1);
+  }
+
+  function handleToggleSource(sourceName) {
+    setFilters((prev) => {
+      const exists = prev.source.includes(sourceName);
+      const next = exists
+        ? prev.source.filter((s) => s !== sourceName)
+        : [...prev.source, sourceName];
+      return { ...prev, source: next };
+    });
+    setPage(1);
+  }
+
+  function handleResetFiltersOnly() {
+    setFilters(INITIAL_FILTERS);
+    setPage(1);
+  }
+
+  function handleResetAll() {
+    setSearchInput("");
+    setDebouncedSearch("");
+    setFilters(INITIAL_FILTERS);
     setPage(1);
   }
 
@@ -252,7 +339,7 @@ export default function Jobs() {
                 return (
                   <button
                     key={r._id}
-                    onClick={() => setSelectedResumeId(r._id)}
+                    onClick={() => handleResumeSelect(r._id)}
                     className={`relative text-left p-4 rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-3 ${
                       isSelected
                         ? "border-[var(--accent)] bg-[var(--accent-soft)]/50 shadow-md ring-2 ring-[var(--accent)]/30"
@@ -324,115 +411,36 @@ export default function Jobs() {
             </div>
           </Card>
 
-          {/* Country Selection & Active Role Bar */}
+          {/* Modular Job Filters Component */}
           {selectedResume && (
-            <div className="space-y-3">
-              {/* Country Selection Pills */}
-              <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-xs flex-wrap">
-                <div className="flex items-center gap-2">
-                  <Globe2 size={16} className="text-[var(--accent)] shrink-0" />
-                  <span className="text-xs font-bold text-[var(--ink)]">Select Country:</span>
-                </div>
-
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {COUNTRIES.map((c) => {
-                    const isCountryActive = selectedCountry === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        onClick={() => handleCountryChange(c.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                          isCountryActive
-                            ? "bg-[var(--accent-strong)] text-white shadow-sm ring-2 ring-[var(--accent)]/30"
-                            : "bg-[var(--surface-2)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-3,var(--surface-2))]"
-                        }`}
-                      >
-                        <span>{c.flag}</span>
-                        <span>{c.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Role Filter & Search Bar */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-xs">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-8 w-8 rounded-lg bg-[var(--accent-soft)] text-[var(--accent-strong)] flex items-center justify-center shrink-0">
-                    <Sparkles size={16} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs text-[var(--ink-muted)] font-medium">Matching role:</span>
-                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-[var(--accent-soft)] text-[var(--accent-strong)] border border-[var(--accent)]/30">
-                        {activeRoleFilter || detectedRole || "Software Developer"}
-                      </span>
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-[var(--surface-2)] text-[var(--ink)] border border-[var(--border)]">
-                        {currentCountryObj.flag} {currentCountryObj.label}
-                      </span>
-                      {totalJobs > 0 && !isLoading && (
-                        <span className="text-xs text-emerald-600 font-semibold dark:text-emerald-400">
-                          ({totalJobs} matched jobs)
-                        </span>
-                      )}
-                    </div>
-                    {matchedSkills.length > 0 && (
-                      <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                        <span className="text-[11px] text-[var(--ink-muted)] font-medium">Skills:</span>
-                        {matchedSkills.slice(0, 6).map((sk) => (
-                          <span
-                            key={sk}
-                            className="text-[10px] px-2 py-0.5 rounded-md bg-[var(--surface-2)] text-[var(--ink)] font-medium border border-[var(--border)]"
-                          >
-                            {sk}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Role Search / Refine Form */}
-                <form onSubmit={handleRoleSearchSubmit} className="flex items-center gap-2 shrink-0">
-                  <div className="relative">
-                    <Search
-                      size={14}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)]"
-                    />
-                    <input
-                      type="text"
-                      value={customRole}
-                      onChange={(e) => setCustomRole(e.target.value)}
-                      placeholder={`Refine role (e.g. ${detectedRole || "Developer"})...`}
-                      className="h-9 pl-8 pr-8 text-xs rounded-xl border border-[var(--border)] bg-[var(--surface-2)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] w-52 md:w-60"
-                    />
-                    {customRole && (
-                      <button
-                        type="button"
-                        onClick={() => setCustomRole("")}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-                  <Button type="submit" size="sm" variant="outline" className="h-9 text-xs">
-                    Filter
-                  </Button>
-                  {activeRoleFilter && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={handleClearRoleFilter}
-                      className="h-9 text-xs text-[var(--ink-muted)]"
-                    >
-                      Reset
-                    </Button>
-                  )}
-                </form>
-              </div>
-            </div>
+            <JobFilters
+              countries={COUNTRIES}
+              selectedCountry={selectedCountry}
+              onCountryChange={handleCountryChange}
+              detectedRole={detectedRole}
+              currentCountryObj={currentCountryObj}
+              totalJobs={totalJobs}
+              isLoading={isLoading}
+              matchedSkills={matchedSkills}
+              searchInput={searchInput}
+              onSearchInputChange={setSearchInput}
+              onSearchSubmit={handleSearchSubmit}
+              onClearSearch={handleClearSearch}
+              filters={filters}
+              onWorkModeChange={handleWorkModeChange}
+              onToggleEmploymentType={handleToggleEmploymentType}
+              onToggleExperienceLevel={handleToggleExperienceLevel}
+              onMinScoreChange={handleMinScoreChange}
+              onToggleSource={handleToggleSource}
+              onResetFiltersOnly={handleResetFiltersOnly}
+              onResetAll={handleResetAll}
+              isFilterPanelOpen={isFilterPanelOpen}
+              setIsFilterPanelOpen={setIsFilterPanelOpen}
+              availableSources={availableSources}
+              activeFilterCount={activeFilterCount}
+              hasActiveFiltersOrSearch={hasActiveFiltersOrSearch}
+              debouncedSearch={debouncedSearch}
+            />
           )}
 
           {/* Error state */}
@@ -460,7 +468,11 @@ export default function Jobs() {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {jobs.map((job) => (
-                  <JobCard key={job.jobId} job={job} />
+                  <JobCard
+                    key={job.jobId}
+                    job={job}
+                    onSelect={setSelectedJobForDrawer}
+                  />
                 ))}
               </div>
 
@@ -471,6 +483,7 @@ export default function Jobs() {
                   size="sm"
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page === 1 || isFetching || isRefreshing}
+                  aria-label="Go to previous page"
                 >
                   <ChevronLeft size={14} /> Previous
                 </Button>
@@ -480,7 +493,7 @@ export default function Jobs() {
                       <Loader2 size={14} className="animate-spin" /> Loading...
                     </span>
                   ) : (
-                    `Page ${page} of ${data?.totalPages || 1}`
+                    `Page ${data?.page || page} of ${data?.totalPages || 1}`
                   )}
                 </span>
                 <Button
@@ -488,6 +501,7 @@ export default function Jobs() {
                   size="sm"
                   onClick={() => setPage((p) => p + 1)}
                   disabled={page >= (data?.totalPages || 1) || isFetching || isRefreshing}
+                  aria-label="Go to next page"
                 >
                   Next <ChevronRight size={14} />
                 </Button>
@@ -499,33 +513,47 @@ export default function Jobs() {
           {!isLoading && !isError && jobs.length === 0 && selectedResumeId && (
             <EmptyState
               icon={Briefcase}
-              title={`No ${activeRoleFilter || detectedRole || "matching"} jobs found in ${currentCountryObj.label}`}
-              description="Try switching country to 'Worldwide Remote' or 'All Locations', or refine the role keywords."
+              title={
+                debouncedSearch && activeFilterCount > 0
+                  ? `No jobs found matching "${debouncedSearch}" with active filters in ${currentCountryObj.label}`
+                  : debouncedSearch
+                  ? `No jobs found matching "${debouncedSearch}" in ${currentCountryObj.label}`
+                  : activeFilterCount > 0
+                  ? `No jobs match the selected filters in ${currentCountryObj.label}`
+                  : `No matching jobs found in ${currentCountryObj.label}`
+              }
+              description={
+                hasActiveFiltersOrSearch
+                  ? "Try clearing your search term, adjusting filters, or selecting 'Worldwide Remote'."
+                  : "Try switching country to 'Worldwide Remote' or 'All Locations' to see more positions."
+              }
               action={
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="accent"
-                    size="sm"
-                    onClick={() => handleCountryChange("remote")}
-                  >
-                    Try Worldwide Remote
-                  </Button>
-                  {(activeRoleFilter || selectedCountry !== "india") && (
+                <div className="flex items-center gap-2 flex-wrap justify-center">
+                  {hasActiveFiltersOrSearch && (
+                    <Button variant="accent" size="sm" onClick={handleResetAll}>
+                      Reset Search & Filters
+                    </Button>
+                  )}
+                  {selectedCountry !== "remote" && (
                     <Button
-                      variant="outline"
+                      variant={hasActiveFiltersOrSearch ? "outline" : "accent"}
                       size="sm"
-                      onClick={() => {
-                        handleClearRoleFilter();
-                        setSelectedCountry("india");
-                      }}
+                      onClick={() => handleCountryChange("remote")}
                     >
-                      Reset Filters
+                      Try Worldwide Remote
                     </Button>
                   )}
                 </div>
               }
             />
           )}
+
+          {/* Slide-out Job Details Drawer */}
+          <JobDrawer
+            isOpen={!!selectedJobForDrawer}
+            onClose={() => setSelectedJobForDrawer(null)}
+            job={selectedJobForDrawer}
+          />
         </>
       )}
     </div>

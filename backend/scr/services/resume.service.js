@@ -20,15 +20,24 @@ async function extractText(pdfBuffer) {
         const parser = new PDFParse({ data: pdfBuffer })
         await parser.load()
         const result = await parser.getText()
-        const text = result?.text?.trim()
+        const rawText = result?.text?.trim()
 
-        if (!text || text.length < 50) {
+        if (!rawText || rawText.length < 50) {
             throw ApiError.badRequest(
                 "Could not extract meaningful text from the PDF. Make sure it is not a scanned image."
             )
         }
 
-        return text
+        // Sanitize raw text to help the LLM understand layout and fix spacing issues
+        let sanitizedText = rawText
+            .replace(/\u0000/g, '') // Remove null bytes
+            .replace(/([a-z])([A-Z])/g, '$1 $2') // Fix mashed camelCase words (e.g., "ReactNode" -> "React Node")
+            .replace(/([a-zA-Z])(\d)/g, '$1 $2') // Fix letter-number mashing
+            .replace(/[\r\n]+/g, '\n') // Normalize newlines
+            .replace(/[^\x20-\x7E\n]/g, ' ') // Replace weird hidden characters with spaces
+            .trim();
+
+        return sanitizedText
     } catch (error) {
         if (error instanceof ApiError) throw error
         console.error("pdf-parse error:", error)

@@ -3,6 +3,7 @@ import llm from "../lib/llm.js"
 import { zodToJsonSchema } from "zod-to-json-schema"
 import env from "../config/env.js"
 import Analysis from "../models/Analysis.js"
+import Resume from "../models/Resume.js"
 import ResumeVersion from "../models/ResumeVersion.js"
 import ApiError from "../utils/ApiError.js"
 import { retryLlm } from "../utils/retryLlm.js"
@@ -22,6 +23,12 @@ async function analyzeResume(versionId, userId, targetRole) {
         throw ApiError.notFound("Resume version not found")
     }
 
+    // Verify ownership via parent Resume
+    const resume = await Resume.findById(version.resumeId).lean()
+    if (!resume || resume.userId.toString() !== userId.toString()) {
+        throw ApiError.forbidden("You do not have permission to access this resume version")
+    }
+
     if (!version.rawText) {
         throw ApiError.badRequest("Resume version has no text to analyze")
     }
@@ -34,6 +41,7 @@ async function analyzeResume(versionId, userId, targetRole) {
 
         const response = await retryLlm(() => llm.chat.completions.create({
             model: env.llmModel,
+            temperature: 0,
             messages: [
                 {
                     role: "system",

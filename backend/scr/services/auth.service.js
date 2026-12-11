@@ -56,4 +56,36 @@ async function login({ email, password }) {
     return user
 }
 
-export default { generateToken, getCookieOptions, register, login }
+/**
+ * Update user profile (handles name and fullName).
+ */
+export async function updateProfile(userId, updateData) {
+    const user = await User.findById(userId)
+    if (!user) throw ApiError.notFound("User not found")
+
+    // Handle the frontend 'name' vs backend 'fullName' discrepancy
+    if (updateData.fullName || updateData.name) {
+        user.fullName = updateData.fullName || updateData.name
+    }
+
+    await user.save()
+    return user
+}
+
+/**
+ * Change user password.
+ */
+export async function changePassword(userId, currentPassword, newPassword) {
+    // We must explicitly select +password since it is excluded by default
+    const user = await User.findById(userId).select("+password")
+    if (!user) throw ApiError.notFound("User not found")
+
+    const isMatch = await user.comparePassword(currentPassword)
+    if (!isMatch) throw ApiError.badRequest("Incorrect current password")
+
+    user.password = newPassword
+    await user.save()
+    return { message: "Password updated successfully" }
+}
+
+export default { generateToken, getCookieOptions, register, login, updateProfile, changePassword }

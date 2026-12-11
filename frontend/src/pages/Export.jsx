@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
 import { ArrowLeft, Download, FileText, Loader2 } from "lucide-react";
@@ -10,6 +10,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { VersionSwitcher } from "@/components/resume/VersionSwitcher";
 import { ResumeDocument } from "@/components/export/ResumeDocument";
+import { ResumeTemplateSelector } from "@/components/export/ResumeTemplateSelector";
+import { DEFAULT_TEMPLATE_ID, getResumeTemplate } from "@/components/export/resumeTemplateRegistry";
 import { useResume, useFullVersion } from "@/hooks/useResumes";
 import { useAuth } from "@/context/AuthContext";
 
@@ -22,12 +24,12 @@ export default function Export() {
   const resume = data?.resume;
   const versions = data?.versions || [];
 
-  const [activeVersionId, setActiveVersionId] = useState(null);
-  useEffect(() => {
-    if (!activeVersionId && versions.length) {
-      setActiveVersionId(resume?.currentVersionId?._id || resume?.currentVersionId || versions[versions.length - 1]._id);
-    }
-  }, [versions, resume, activeVersionId]);
+  const [selectedVersionId, setSelectedVersionId] = useState(null);
+  const [selectedTemplate, setSelectedTemplate] = useState(DEFAULT_TEMPLATE_ID);
+  const [precisionColor, setPrecisionColor] = useState("#003366");
+
+  const defaultVersionId = resume?.currentVersionId?._id || resume?.currentVersionId || versions[versions.length - 1]?._id || null;
+  const activeVersionId = selectedVersionId || defaultVersionId;
 
   const fullVersion = useFullVersion(id, activeVersionId);
   const version = fullVersion.data;
@@ -37,10 +39,17 @@ export default function Export() {
     [user, version, resume?.title]
   );
 
+  const customOptions = useMemo(
+    () => ({ primaryColor: precisionColor }),
+    [precisionColor]
+  );
+
   const fileName = useMemo(() => {
     const base = (resume?.title || "resume").replace(/[^a-z0-9\-_ ]/gi, "").trim().replace(/\s+/g, "_");
-    return `${base}_${version?.label || "V1"}.pdf`;
-  }, [resume?.title, version?.label]);
+    const template = getResumeTemplate(selectedTemplate);
+    const templateSuffix = (template?.name || "Classic").replace(/[^a-z0-9\-_ ]/gi, "").trim().replace(/\s+/g, "_");
+    return `${base}_${version?.label || "V1"}_${templateSuffix}.pdf`;
+  }, [resume?.title, version?.label, selectedTemplate]);
 
   if (isLoading) {
     return (
@@ -92,11 +101,17 @@ export default function Export() {
             <VersionSwitcher
               versions={versions}
               activeId={activeVersionId}
-              onChange={setActiveVersionId}
+              onChange={setSelectedVersionId}
             />
             {version && (
               <PDFDownloadLink
-                document={<ResumeDocument {...docProps} />}
+                document={
+                  <ResumeDocument
+                    {...docProps}
+                    templateId={selectedTemplate}
+                    customOptions={customOptions}
+                  />
+                }
                 fileName={fileName}
               >
                 {({ loading }) => (
@@ -125,6 +140,27 @@ export default function Export() {
         )}
       </Card>
 
+      <Card>
+        <ResumeTemplateSelector
+          value={selectedTemplate}
+          onChange={setSelectedTemplate}
+        />
+        {selectedTemplate === "precision-developer" && (
+          <div className="mt-6 p-4 bg-[var(--surface-2)] rounded-2xl border border-[var(--border)]">
+            <label className="text-sm font-semibold mb-2 block text-[var(--ink)]">Theme Color</label>
+            <div className="flex items-center gap-3">
+              <input 
+                type="color" 
+                value={precisionColor} 
+                onChange={(e) => setPrecisionColor(e.target.value)}
+                className="w-8 h-8 rounded-lg cursor-pointer border-0 p-0 bg-transparent"
+              />
+              <span className="text-xs text-[var(--ink-muted)] uppercase font-mono font-medium">{precisionColor}</span>
+            </div>
+          </div>
+        )}
+      </Card>
+
       {fullVersion.isLoading && (
         <Skeleton className="h-[800px] rounded-3xl" />
       )}
@@ -148,7 +184,11 @@ export default function Export() {
             }}
             showToolbar={false}
           >
-            <ResumeDocument {...docProps} />
+            <ResumeDocument
+              {...docProps}
+              templateId={selectedTemplate}
+              customOptions={customOptions}
+            />
           </PDFViewer>
         </Card>
       )}

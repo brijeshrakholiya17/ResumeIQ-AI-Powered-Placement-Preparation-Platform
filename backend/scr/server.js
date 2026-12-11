@@ -5,7 +5,7 @@ import morgan from "morgan"
 
 import env from "./config/env.js"
 import connectDB from "./config/db.js"
-import { notFound, errorandler } from "./middleware/errorHandler.js"
+import { notFound, errorHandler } from "./middleware/errorHandler.js"
 
 import healthRouter from "./routes/health.js"
 import authRouter from "./routes/auth.js"
@@ -38,7 +38,7 @@ app.use("/api/jobs", jobsRouter)
 app.use("/api/quiz", quizRouter)
 
 app.use(notFound);
-app.use(errorandler)
+app.use(errorHandler)
 
 async function start() {
     try {

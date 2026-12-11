@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { PDFDownloadLink } from "@react-pdf/renderer";
 import {
   Target,
@@ -27,6 +28,7 @@ import { TailoringHistoryList } from "@/components/tailoring/TailoringHistoryLis
 import { TailoredResumePreview } from "@/components/tailoring/TailoredResumePreview";
 import { UploadDropzone } from "@/components/resume/UploadDropzone";
 import { TailoredResumeDocument } from "@/components/export/TailoredResumeDocument";
+import { DEFAULT_TEMPLATE_ID, getResumeTemplate } from "@/components/export/resumeTemplateRegistry";
 import { useResumesList, useResume, useFullVersion } from "@/hooks/useResumes";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -39,19 +41,30 @@ import {
 export default function Tailoring() {
   // ─── State ───
   const { user } = useAuth();
-  const [selectedResumeId, setSelectedResumeId] = useState(null);
-  const [jobDescription, setJobDescription] = useState("");
-  const [jobTitle, setJobTitle] = useState("");
-  const [companyName, setCompanyName] = useState("");
+  const location = useLocation();
+  const [userSelectedResumeId, setUserSelectedResumeId] = useState(null);
+  const [jobDescription, setJobDescription] = useState(
+    () => location.state?.autoJob?.jobDescription || ""
+  );
+  const [jobTitle, setJobTitle] = useState(
+    () => location.state?.autoJob?.jobTitle || ""
+  );
+  const [companyName, setCompanyName] = useState(
+    () => location.state?.autoJob?.companyName || ""
+  );
   const [activeTailoringId, setActiveTailoringId] = useState(null);
+  const [selectedTemplate, setSelectedTemplate] = useState(DEFAULT_TEMPLATE_ID);
   const [isUploading, setIsUploading] = useState(false);
   const [tab, setTab] = useState("keywords");
+  const [tailoringProgress, setTailoringProgress] = useState(0);
+  const [loadingPhase, setLoadingPhase] = useState("Initializing...");
 
   // ─── Queries ───
   const { data: resumes, isLoading: resumesLoading } = useResumesList();
+  const selectedResumeId = userSelectedResumeId || (resumes?.length ? resumes[0]._id : null);
   const { data: resumeData } = useResume(selectedResumeId);
   const resume = resumeData?.resume;
-  const versions = resumeData?.versions || [];
+  const versions = useMemo(() => resumeData?.versions || [], [resumeData?.versions]);
 
   // Pick the current version
   const currentVersionId = useMemo(() => {
@@ -84,24 +97,50 @@ export default function Tailoring() {
       .replace(/[^a-z0-9\-_ ]/gi, "")
       .trim()
       .replace(/\s+/g, "_");
-    return `${base}_${job}.pdf`;
-  }, [resume?.title, tailoring?.jobTitle]);
+    const template = getResumeTemplate(selectedTemplate);
+    const templateSuffix = (template?.name || "Classic")
+      .replace(/[^a-z0-9\-_ ]/gi, "")
+      .trim()
+      .replace(/\s+/g, "_");
+    return `${base}_${job}_${templateSuffix}.pdf`;
+  }, [resume?.title, tailoring?.jobTitle, selectedTemplate]);
 
   // ─── Mutations ───
   const tailorMutation = useTailorResume();
   const deleteMutation = useDeleteTailoring();
 
-  // ─── Auto-select first resume ───
   useEffect(() => {
-    if (!selectedResumeId && resumes?.length) {
-      setSelectedResumeId(resumes[0]._id);
-    }
-  }, [resumes, selectedResumeId]);
+    let interval;
+    if (tailorMutation.isPending) {
+      setTailoringProgress(0);
+      setLoadingPhase("Analyzing Job Description...");
 
-  // ─── Reset tailoring view when resume changes ───
-  useEffect(() => {
-    setActiveTailoringId(null);
-  }, [selectedResumeId]);
+      interval = setInterval(() => {
+        setTailoringProgress((prev) => {
+          if (prev < 35) {
+            setLoadingPhase("Cross-referencing skills...");
+            return prev + 1.2;
+          } else if (prev < 70) {
+            setLoadingPhase("Reframing experience...");
+            return prev + 0.8;
+          } else if (prev < 92) {
+            setLoadingPhase("Calculating match score...");
+            return prev + 0.5;
+          } else if (prev < 98) {
+            setLoadingPhase("Finalizing tailored resume...");
+            return prev + 0.1;
+          }
+          return prev;
+        });
+      }, 150);
+    } else if (tailorMutation.isSuccess) {
+      setTailoringProgress(100);
+      setLoadingPhase("Tailoring complete!");
+    } else {
+      setTailoringProgress(0);
+    }
+    return () => clearInterval(interval);
+  }, [tailorMutation.isPending, tailorMutation.isSuccess]);
 
   // ─── Handlers ───
   async function runTailor() {
@@ -129,7 +168,8 @@ export default function Tailoring() {
   }
 
   function handleUploaded(newResume) {
-    setSelectedResumeId(newResume._id);
+    setUserSelectedResumeId(newResume._id);
+    setActiveTailoringId(null);
     setIsUploading(false);
   }
 
@@ -152,7 +192,12 @@ export default function Tailoring() {
               </Button>
               {tailoring && version && (
                 <PDFDownloadLink
-                  document={<TailoredResumeDocument {...pdfDocProps} />}
+                  document={
+                    <TailoredResumeDocument
+                      {...pdfDocProps}
+                      templateId={selectedTemplate}
+                    />
+                  }
                   fileName={pdfFileName}
                 >
                   {({ loading }) => (
@@ -229,7 +274,10 @@ export default function Tailoring() {
               {resumes.map((r) => (
                 <button
                   key={r._id}
-                  onClick={() => setSelectedResumeId(r._id)}
+                  onClick={() => {
+                    setUserSelectedResumeId(r._id);
+                    setActiveTailoringId(null);
+                  }}
                   className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl border transition-all text-left ${
                     selectedResumeId === r._id
                       ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] shadow-card"
@@ -363,6 +411,8 @@ export default function Tailoring() {
                         tailoring={tailoring}
                         pdfDocProps={pdfDocProps}
                         pdfFileName={pdfFileName}
+                        selectedTemplate={selectedTemplate}
+                        onSelectTemplate={setSelectedTemplate}
                       />
                     ) : (
                       <EmptyState
@@ -439,27 +489,34 @@ export default function Tailoring() {
                       className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] outline-none transition-colors focus:border-[var(--accent)]/50 focus:ring-2 focus:ring-[var(--accent)]/15 resize-y min-h-[200px]"
                     />
 
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                        {jobDescription.length} / 15,000 characters
-                      </span>
-                      <Button
-                        variant="accent"
-                        size="lg"
-                        onClick={runTailor}
-                        disabled={!canSubmit}
-                      >
-                        {tailorMutation.isPending ? (
-                          <>
-                            <Loader2 size={14} className="animate-spin" />
-                            Tailoring…
-                          </>
-                        ) : (
-                          <>
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                          {jobDescription.length} / 15,000 characters
+                        </span>
+                        {!tailorMutation.isPending && (
+                          <Button
+                            variant="accent"
+                            size="lg"
+                            onClick={runTailor}
+                            disabled={!canSubmit}
+                          >
                             <Target size={14} /> Tailor Resume
-                          </>
+                          </Button>
                         )}
-                      </Button>
+                      </div>
+
+                      {tailorMutation.isPending && (
+                        <div className="w-full bg-[var(--surface-2)] rounded-full h-8 overflow-hidden relative border border-[var(--border)]">
+                          <div
+                            className="bg-gradient-to-r from-[var(--accent)] to-[var(--accent-strong)] h-full transition-all duration-150 ease-linear"
+                            style={{ width: `${Math.round(tailoringProgress)}%` }}
+                          />
+                          <div className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-[var(--ink)] drop-shadow-sm px-3">
+                            {Math.round(tailoringProgress)}% — {loadingPhase}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 

@@ -9,7 +9,6 @@ import {
   Search,
   Trash2,
   AlertTriangle,
-  Sparkles,
   Target,
   ExternalLink,
   Plus,
@@ -76,7 +75,7 @@ export default function Versions() {
   const { data: versionsData, isLoading: versionsLoading, error: versionsError } = useAllVersions();
   const deleteResumeMutation = useDeleteResume();
 
-  const versions = versionsData?.versions || [];
+  const versions = useMemo(() => versionsData?.versions || [], [versionsData?.versions]);
   const totals = versionsData?.totals || { all: 0, uploads: 0, rewrites: 0 };
   const totalResumes = resumes?.length || 0;
 
@@ -140,7 +139,7 @@ export default function Versions() {
     try {
       await deleteResumeMutation.mutateAsync(deleteModalResume._id);
       setDeleteModalResume(null);
-    } catch (err) {
+    } catch {
       // Error handled in hook toast
     }
   }

@@ -5,7 +5,7 @@ function notFound(req, res, next) {
     next(ApiError.notFound(`Route ${req.originalUrl} not found`))
 }
 
-function errorandler(err, req, res, _next) {
+function errorHandler(err, req, res, _next) {
     let status = err.statusCode || 500;
     let message = err.message || "Internal server error";
     let details = err.details;
@@ -41,4 +41,4 @@ function errorandler(err, req, res, _next) {
     })
 }
 
-export { notFound, errorandler }
+export { notFound, errorHandler }

@@ -1,6 +1,7 @@
 import express from "express"
 import { analyze, getOne, getByVersion, history } from "../controllers/analysis.controller.js"
 import protect from "../middleware/auth.js"
+import { aiLimiter } from "../middleware/rateLimiter.js"
 
 const router = express.Router()
 
@@ -11,7 +12,7 @@ router.use(protect)
 router.get("/version/:versionId", getByVersion)
 router.get("/resume/:resumeId", history)
 
-router.post("/:versionId", analyze)
+router.post("/:versionId", aiLimiter, analyze)
 router.get("/:id", getOne)
 
 export default router
