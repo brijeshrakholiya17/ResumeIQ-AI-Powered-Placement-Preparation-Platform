@@ -1,4 +1,6 @@
 import express from "express"
+import path from "path"
+import { fileURLToPath } from "url"
 import cors from "cors"
 import cookieParser from "cookie-parser"
 import morgan from "morgan"
@@ -16,7 +18,12 @@ import tailoringRouter from "./routes/tailoring.js"
 import jobsRouter from "./routes/jobs.js"
 import quizRouter from "./routes/quiz.js"
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 const app = express();
+
+app.set("trust proxy", 1);
 
 app.use(cors({
     origin: true,
@@ -36,6 +43,15 @@ app.use("/api", dashboardRouter)
 app.use("/api/tailoring", tailoringRouter)
 app.use("/api/jobs", jobsRouter)
 app.use("/api/quiz", quizRouter)
+
+if (env.isProd) {
+    const frontendDist = path.resolve(__dirname, "../../frontend/dist");
+    app.use(express.static(frontendDist));
+    app.use((req, res, next) => {
+        if (req.path.startsWith("/api")) return next();
+        res.sendFile(path.join(frontendDist, "index.html"));
+    });
+}
 
 app.use(notFound);
 app.use(errorHandler)
